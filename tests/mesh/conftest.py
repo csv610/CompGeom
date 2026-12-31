@@ -11,6 +11,14 @@ _THIRDPARTY_OPENVDB = (
     / "openvdb"
     / "openvdb"
 )
+
+# Keep tests runnable from a fresh checkout without requiring an editable
+# install first.
+_ROOT = Path(__file__).resolve().parents[2]
+_SRC = _ROOT / "src"
+for _path in (_ROOT, _SRC):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
 _openvdb_dylib = _THIRDPARTY_OPENVDB / "libopenvdb.dylib"
 if _openvdb_dylib.exists():
     _lib_path = str(_THIRDPARTY_OPENVDB)

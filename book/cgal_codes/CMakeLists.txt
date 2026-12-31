@@ -7,25 +7,62 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(CGAL CONFIG REQUIRED)
 
-function(add_cgal_example target source)
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+include(FetchContent)
+
+FetchContent_Declare(argparse
+  GIT_REPOSITORY https://github.com/p-ranav/argparse.git
+  GIT_TAG v3.2
+  GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(argparse)
+
+add_library(compgeom_cgal STATIC src/polygon_decomposition.cpp src/geometry.cpp)
+target_include_directories(compgeom_cgal PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(compgeom_cgal PUBLIC CGAL::CGAL)
+target_compile_features(compgeom_cgal PUBLIC cxx_std_17)
+
+function(add_cgal_target target source)
   add_executable(${target} ${source})
-  target_link_libraries(${target} PRIVATE CGAL::CGAL)
+  target_link_libraries(${target} PRIVATE compgeom_cgal argparse)
   target_compile_features(${target} PRIVATE cxx_std_17)
 endfunction()
 
-add_cgal_example(convex_hull convex_hull.cpp)
-add_cgal_example(segment_intersection segment_intersection.cpp)
-add_cgal_example(delaunay_triangulation delaunay_triangulation.cpp)
-add_cgal_example(polygon_boolean polygon_boolean.cpp)
-add_cgal_example(arrangement_point_location arrangement_point_location.cpp)
-add_cgal_example(delaunay_mesher delaunay_mesher.cpp)
-add_cgal_example(voronoi voronoi.cpp)
-add_cgal_example(generate_points generate_points.cpp)
-add_cgal_example(verify_convex_hull verify_convex_hull.cpp)
-add_cgal_example(verify_voronoi verify_voronoi.cpp)
-add_cgal_example(verify_delaunay verify_delaunay.cpp)
-add_cgal_example(benchmark_convex_hull benchmark_convex_hull.cpp)
-add_cgal_example(benchmark_delaunay_mesh benchmark_delaunay_mesh.cpp)
-add_cgal_example(benchmark_voronoi benchmark_voronoi.cpp)
-add_cgal_example(constrained_delaunay_mesh constrained_delaunay_mesh.cpp)
-add_cgal_example(constrained_voronoi constrained_voronoi.cpp)
+add_cgal_target(convex_hull apps/convex_hull.cpp)
+add_cgal_target(delaunay_mesher apps/delaunay_mesher.cpp)
+add_cgal_target(voronoi apps/voronoi.cpp)
+add_cgal_target(constrained_delaunay_mesh apps/constrained_delaunay_mesh.cpp)
+add_cgal_target(constrained_voronoi apps/constrained_voronoi.cpp)
+add_cgal_target(polygon_decomposition apps/polygon_decomposition_main.cpp)
+
+add_cgal_target(arrangement_point_location examples/arrangement_point_location.cpp)
+add_cgal_target(delaunay_triangulation examples/delaunay_triangulation.cpp)
+add_cgal_target(polygon_boolean examples/polygon_boolean.cpp)
+add_cgal_target(segment_intersection examples/segment_intersection.cpp)
+
+add_cgal_target(verify_convex_hull tests/verify_convex_hull.cpp)
+add_cgal_target(verify_voronoi tests/verify_voronoi.cpp)
+add_cgal_target(verify_delaunay tests/verify_delaunay.cpp)
+
+add_cgal_target(benchmark_convex_hull benchmarks/benchmark_convex_hull.cpp)
+add_cgal_target(benchmark_delaunay_mesh benchmarks/benchmark_delaunay_mesh.cpp)
+add_cgal_target(benchmark_voronoi benchmarks/benchmark_voronoi.cpp)
+
+add_cgal_target(generate_points tools/generate_points.cpp)
+
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(TARGETS compgeom_cgal EXPORT compgeom_cgalTargets
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(EXPORT compgeom_cgalTargets
+  FILE compgeom_cgalTargets.cmake
+  NAMESPACE compgeom::
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/compgeom_cgal)
+configure_package_config_file(
+  cmake/compgeom_cgalConfig.cmake.in
+  ${CMAKE_CURRENT_BINARY_DIR}/compgeom_cgalConfig.cmake
+  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/compgeom_cgal)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/compgeom_cgalConfig.cmake
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/compgeom_cgal)

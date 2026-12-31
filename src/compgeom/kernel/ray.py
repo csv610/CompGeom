@@ -16,6 +16,14 @@ class Ray(Generic[PointType]):
         if d_len < EPSILON: raise ValueError("Direction vector cannot be zero.")
         object.__setattr__(self, 'direction', self.direction / d_len)
     def point_at(self, t: float) -> PointType: return self.origin + self.direction * max(0.0, t)
+    def closest_parameter(self, point: PointType) -> float:
+        return max(0.0, (point - self.origin).dot(self.direction))
+    def closest_point(self, point: PointType) -> PointType:
+        return self.point_at(self.closest_parameter(point))
+    def distance_to(self, point: PointType) -> float:
+        return point.distance_to(self.closest_point(point))
+    def contains_point(self, point: PointType) -> bool:
+        return self.distance_to(point) <= EPSILON and (point - self.origin).dot(self.direction) >= -EPSILON
     def intersect_sphere(self, center: PointType, radius: float) -> Optional[Tuple[float, float]]:
         if not isinstance(self.origin, Point3D): return None
         return ray_sphere_intersect((self.origin.x, self.origin.y, self.origin.z),

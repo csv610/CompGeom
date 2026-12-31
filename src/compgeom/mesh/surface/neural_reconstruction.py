@@ -85,6 +85,19 @@ class NeuralDualContourer:
 
     def _add_quad_from_edge(self, i, j, k, axis, cell_map, faces):
         """Connects 4 dual vertices into a quad (two triangles)."""
-        # Logic to find the 4 cells sharing an edge and their dual vertex indices
-        # Then append to faces as two triangles.
-        pass
+        if axis == 0:
+            cells = ((i, j - 1, k - 1), (i, j, k - 1),
+                     (i, j, k), (i, j - 1, k))
+        elif axis == 1:
+            cells = ((i - 1, j, k - 1), (i, j, k - 1),
+                     (i, j, k), (i - 1, j, k))
+        elif axis == 2:
+            cells = ((i - 1, j - 1, k), (i, j - 1, k),
+                     (i, j, k), (i - 1, j, k))
+        else:
+            raise ValueError("axis must be 0, 1, or 2")
+        indices = [cell_map.get(cell) for cell in cells]
+        if any(index is None for index in indices) or len(set(indices)) != 4:
+            return
+        a, b, c, d = indices
+        faces.extend(((a, b, c), (a, c, d)))

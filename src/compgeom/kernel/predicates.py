@@ -59,6 +59,11 @@ def orient3d(a: Point3D, b: Point3D, c: Point3D, d: Point3D) -> int:
     if det < 0: return -1
     return 0
 
+
+# Descriptive alias used by the 3-D triangulation code.  Keep the predicate
+# implementation in one place so all callers get the same exact arithmetic.
+tetra_orientation_sign = orient3d
+
 def incircle(a: Point2D, b: Point2D, c: Point2D, d: Point2D) -> int:
     """
     Exact 2D incircle predicate.
@@ -135,4 +140,4 @@ def insphere(a: Point3D, b: Point3D, c: Point3D, d: Point3D, e: Point3D) -> int:
         return -1
     return 0
 
-__all__ = ["orient2d", "orient3d", "incircle", "insphere"]
+__all__ = ["orient2d", "orient3d", "tetra_orientation_sign", "incircle", "insphere"]

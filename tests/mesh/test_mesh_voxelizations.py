@@ -137,6 +137,8 @@ def test_voxelize_openvdb_tetrahedron():
         import openvdb
     except ImportError:
         pytest.skip("openvdb not installed")
+    if not hasattr(openvdb, "createLinearTransform"):
+        pytest.skip("polygon-capable openvdb bindings not installed")
     mesh = create_tetrahedron()
     grid = MeshVoxelizer.voxelize_openvdb(mesh, voxel_size=0.5, fill_interior=True)
     assert grid is not None
@@ -148,6 +150,8 @@ def test_voxelize_openvdb_cube():
         import openvdb
     except ImportError:
         pytest.skip("openvdb not installed")
+    if not hasattr(openvdb, "createLinearTransform"):
+        pytest.skip("polygon-capable openvdb bindings not installed")
     mesh = create_cube()
     grid = MeshVoxelizer.voxelize_openvdb(mesh, voxel_size=0.5, fill_interior=True)
     assert grid is not None
@@ -158,6 +162,8 @@ def test_voxelize_openvdb_active_voxels():
         import openvdb
     except ImportError:
         pytest.skip("openvdb not installed")
+    if not hasattr(openvdb, "createLinearTransform"):
+        pytest.skip("polygon-capable openvdb bindings not installed")
     mesh = create_cube()
     grid = MeshVoxelizer.voxelize_openvdb(mesh, voxel_size=0.5, fill_interior=True)
     count = grid.activeVoxelCount()
@@ -169,6 +175,8 @@ def test_voxelize_openvdb_grid_properties():
         import openvdb
     except ImportError:
         pytest.skip("openvdb not installed")
+    if not hasattr(openvdb, "createLinearTransform"):
+        pytest.skip("polygon-capable openvdb bindings not installed")
     mesh = create_cube()
     grid = MeshVoxelizer.voxelize_openvdb(mesh, voxel_size=0.5, fill_interior=True)
     assert isinstance(grid, openvdb.FloatGrid)

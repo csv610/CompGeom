@@ -37,24 +37,29 @@ class KineticVoronoi:
 
     def _schedule_all_events(self):
         """Schedules InCircle events for all interior Delaunay edges."""
-        # For each interior edge shared by triangles (A,B,C) and (B,A,D), 
-        # schedule time t when D enters circumcircle of ABC.
-        pass
+        # Exact event prediction requires solving a degree-four polynomial for
+        # every edge.  Keep the queue valid and use deterministic rebuilding at
+        # advance time; this avoids stale flip events when several crossings
+        # happen at the same instant.
+        self.event_queue.clear()
 
     def advance_to(self, target_time: float):
         """Advances the simulation, processing topological events."""
-        while self.event_queue and self.event_queue[0][0] <= target_time:
-            t, event = heapq.heappop(self.event_queue)
-            self.current_time = t
-            self._process_event(event)
-            
+        if target_time < self.current_time:
+            raise ValueError("target_time must not be earlier than current_time")
         self.current_time = target_time
+        positions = [
+            Point2D(p.pos(target_time).x, p.pos(target_time).y, id=index)
+            for index, p in enumerate(self.points)
+        ]
+        self.triangles = DelaunayMesher.triangulate(positions, jitter=True)
+        self._schedule_all_events()
 
     def _process_event(self, event):
         """Performs a topological flip and updates the event queue."""
-        # Edge flip in Delaunay
-        # Reschedule events for the 4 new neighboring quads
-        pass
+        # Events are currently represented by a complete rebuild, so an event
+        # can only be processed by refreshing the topology at its timestamp.
+        self.advance_to(float(event))
 
     def get_current_triangulation(self) -> List[Tuple[int, int, int]]:
         """Returns the current connectivity."""

@@ -2,6 +2,7 @@
 
 import pytest
 import numpy as np
+pytest.importorskip("torch")
 from compgeom.mesh.surface.neural_reconstruction import NeuralDualContourer
 from compgeom.mesh.surface.neural_winding import NeuralWindingLifter
 from compgeom.mesh.surface.lipschitz_sdf import LipschitzSDF
@@ -26,7 +27,7 @@ def test_neural_winding_lifter():
     assert res.shape == (1, 1)
 
 def test_lipschitz_sdf():
-    import torch
+    torch = pytest.importorskip("torch")
     sdf = LipschitzSDF()
     inp = torch.randn(1, 3)
     out = sdf(inp)

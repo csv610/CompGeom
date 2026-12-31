@@ -1,4 +1,4 @@
-#include "point_io.h"
+#include <compgeom_cgal/io.h>
 
 #include <CGAL/Constrained_Delaunay_triangulation_2.h>
 #include <CGAL/Delaunay_mesh_face_base_2.h>

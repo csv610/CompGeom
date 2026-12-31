@@ -9,7 +9,7 @@ from compgeom.mesh.surface.repair.duplicates import (
 )
 from compgeom.mesh.surface.repair.manifold import (
     _get_triangle_coords,
-    _tri_tri_intersect,
+    tri_tri_intersect as _tri_tri_intersect,
     remove_degenerate_faces,
     remove_non_manifold_faces,
     remove_non_manifold_vertices,

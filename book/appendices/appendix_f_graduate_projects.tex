@@ -1,40 +1,80 @@
 \chapter{Graduate Projects}
 \label{app:graduate_projects}
 
-% Stub: outline only; content to be written.
+Each project is intended to produce a small, testable system rather than a
+collection of screenshots. Every submission should include a design note,
+complexity analysis, adversarial tests, a reproducibility manifest, and a
+short comparison with a trusted baseline. The required deliverables below
+make the projects comparable across different implementations.
 
 \section{Convex Hull Laboratory}
 \label{sec:app_projects_convex_hull}
+Implement Graham scan, monotone chain, and an output-sensitive variant. Compare
+them on random, grid, circular, duplicate, collinear, and adversarial inputs.
+Verify containment, orientation, cyclic order, and the $O(n\log n)$ baseline.
 
 \section{Sweep-Line Intersection Engine}
 \label{sec:app_projects_sweep_line}
+Implement a robust sweep for segment intersections, including event
+coalescing and overlap policy. Compare its output with a quadratic oracle and
+report runtime as a function of both input size and intersection count.
 
 \section{Voronoi/Delaunay Package}
 \label{sec:app_projects_voronoi_delaunay}
+Build a Delaunay triangulation and derive its Voronoi dual. Check the empty
+circumcircle property, Euler identities, boundary rays, cocircular inputs, and
+agreement with a reference implementation.
 
 \section{Spatial Database}
 \label{sec:app_projects_spatial_database}
+Implement an R-tree or packed spatial index with window, intersection, and
+nearest-neighbor queries. Measure node visits, I/O-oriented page occupancy,
+and correctness under insertion, deletion, and duplicate bounding boxes.
 
 \section{Mesh Generator}
 \label{sec:app_projects_mesh}
+Generate a conforming triangular mesh for a polygon with holes and a spatial
+size field. Report angle, radius-edge, boundary, manifoldness, and
+size-field violations before and after optimization.
 
 \section{Collision-Detection System}
 \label{sec:app_projects_collision}
+Combine bounding boxes, separating-axis tests, and a narrow-phase primitive
+test. Include touching, coplanar, nested, and near-degenerate cases, and
+measure false-positive and false-negative rates against exact small cases.
 
 \section{Robot Path Planner}
 \label{sec:app_projects_robot}
+Implement a visibility-graph planner and a sampling-based planner for the
+same polygonal environment. Compare path length, clearance, construction time,
+success rate, and behavior in narrow passages.
 
 \section{Point-Cloud Reconstruction}
 \label{sec:app_projects_reconstruction}
+Reconstruct a surface using at least two methods, then evaluate Hausdorff
+error, normal consistency, connected components, holes, and sensitivity to
+noise and nonuniform sampling.
 
 \section{GIS Spatial Analysis System}
 \label{sec:app_projects_gis}
+Build the reproducible overlay pipeline from Chapter~\ref{ch:applications_gis}.
+Use a projected coordinate system, publish fixture data, and test tile
+invariance, polygon validity, area identities, and boundary conventions.
 
 \section{Persistent-Homology Explorer}
 \label{sec:app_projects_persistence}
+Construct Vietoris--Rips or alpha filtrations from a point cloud and compute
+Betti numbers and persistence intervals. Visualize the filtration and test
+that results are invariant under permutation of the input points.
 
 \section{GPU Geometry Engine}
 \label{sec:app_projects_gpu}
+Port a regular-grid kernel or batched predicate workload to a GPU. Compare
+throughput, transfer cost, numerical behavior, and deterministic output with
+a CPU implementation.
 
 \section{Research Replication Project}
 \label{sec:app_projects_research}
+Select a published geometric algorithm, reproduce one theorem or experiment,
+and document every deviation from the paper. Release code, inputs, seeds,
+plots, and a short discussion of failures or non-reproducible claims.

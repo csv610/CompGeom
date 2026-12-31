@@ -65,6 +65,10 @@ def is_convex(p1: Point2D, p2: Point2D, p3: Point2D, p4: Point2D) -> bool:
     )
 
 
+is_convex_quad = is_convex
+quad_area = area
+
+
 def split_to_triangles(p1: Point2D, p2: Point2D, p3: Point2D, p4: Point2D) -> list[tuple[Point2D, Point2D, Point2D]]:
     """Split a quadrilateral into two triangles."""
     # Standard split into two triangles

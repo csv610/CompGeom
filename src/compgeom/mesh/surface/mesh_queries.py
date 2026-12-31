@@ -8,7 +8,8 @@ from compgeom.kernel import Point3D
 from compgeom.intersect import (
     ray_triangle_intersect,
     ray_mesh_intersect,
-    mesh_mesh_intersect
+        mesh_mesh_intersect,
+        tri_tri_intersect,
 )
 
 
@@ -87,7 +88,7 @@ class MeshQueries:
             return ap[0] ** 2 + ap[1] ** 2 + ap[2] ** 2
 
         bp = (p[0] - b[0], p[1] - b[1], p[2] - b[2])
-        d3 = ab[0] * bp[0] + ab[1] * bp[1] + b[2] * bp[2]
+        d3 = ab[0] * bp[0] + ab[1] * bp[1] + ab[2] * bp[2]
         d4 = ac[0] * bp[0] + ac[1] * bp[1] + ac[2] * bp[2]
         if d3 >= 0 and d4 <= d3:
             return bp[0] ** 2 + bp[1] ** 2 + bp[2] ** 2
@@ -193,7 +194,7 @@ class MeshQueries:
                     unique_pts.append(p)
             if len(unique_pts) == 2:
                 segments.append((unique_pts[0], unique_pts[1]))
-        return segments
+        return segments or None
 
     @staticmethod
     def mesh_intersection(mesh_a: SurfaceMesh, mesh_b: SurfaceMesh) -> List[Tuple[int, int]]:
@@ -201,7 +202,74 @@ class MeshQueries:
 
     @staticmethod
     def extract_intersection_lines(mesh_a: SurfaceMesh, mesh_b: SurfaceMesh) -> List[Tuple[Point3D, Point3D]]:
-        pass
+        """Return line segments formed by intersecting non-coplanar triangles.
+
+        Coplanar overlaps are intentionally omitted because they do not define
+        a unique intersection line.  Each candidate segment is deduplicated by
+        endpoint coordinates.
+        """
+        def coords(point):
+            return (point.x, point.y, getattr(point, "z", 0.0))
+
+        def cross(a, b):
+            return (a[1] * b[2] - a[2] * b[1],
+                    a[2] * b[0] - a[0] * b[2],
+                    a[0] * b[1] - a[1] * b[0])
+
+        def sub(a, b):
+            return tuple(x - y for x, y in zip(a, b))
+
+        def dot(a, b):
+            return sum(x * y for x, y in zip(a, b))
+
+        def edge_plane_point(a, b, plane_point, normal):
+            da = dot(normal, sub(a, plane_point))
+            db = dot(normal, sub(b, plane_point))
+            if abs(da) <= 1e-9:
+                return a
+            if abs(db) <= 1e-9:
+                return b
+            if da * db > 0:
+                return None
+            t = da / (da - db)
+            return tuple(a[i] + t * (b[i] - a[i]) for i in range(3))
+
+        segments = []
+        seen = set()
+        for face_a in mesh_a.faces:
+            tri_a = [mesh_a.vertices[i] for i in face_a.v_indices]
+            if len(tri_a) != 3:
+                continue
+            a = [coords(p) for p in tri_a]
+            normal_a = cross(sub(a[1], a[0]), sub(a[2], a[0]))
+            for face_b in mesh_b.faces:
+                tri_b = [mesh_b.vertices[i] for i in face_b.v_indices]
+                if len(tri_b) != 3 or not tri_tri_intersect(tri_a, tri_b):
+                    continue
+                b = [coords(p) for p in tri_b]
+                normal_b = cross(sub(b[1], b[0]), sub(b[2], b[0]))
+                line_direction = cross(normal_a, normal_b)
+                if dot(line_direction, line_direction) <= 1e-18:
+                    continue
+                points = []
+                for tri, plane_point, normal in ((a, b[0], normal_b), (b, a[0], normal_a)):
+                    for i in range(3):
+                        point = edge_plane_point(tri[i], tri[(i + 1) % 3], plane_point, normal)
+                        if point is not None:
+                            points.append(point)
+                unique = []
+                for point in points:
+                    if not any(sum((point[i] - other[i]) ** 2 for i in range(3)) <= 1e-16 for other in unique):
+                        unique.append(point)
+                if len(unique) < 2:
+                    continue
+                unique.sort(key=lambda p: dot(p, line_direction))
+                segment = (Point3D(*unique[0]), Point3D(*unique[-1]))
+                key = tuple(sorted((tuple(round(c, 9) for c in unique[0]), tuple(round(c, 9) for c in unique[-1]))))
+                if key not in seen:
+                    seen.add(key)
+                    segments.append(segment)
+        return segments
 
     @staticmethod
     def generalized_winding_number(mesh: SurfaceMesh, point: Tuple[float, float, float]) -> float:

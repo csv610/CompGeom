@@ -1,0 +1,5 @@
+1. Conformal Mesh Deformations with Mobius Transformations
+https://web.engr.oregonstate.edu/~mjb/cs550/Projects/Papers/CConformalMeshDeformations.pdf
+
+2. A Laplacian for Nonmanifold Triangle Meshes 
+https://www.cs.cmu.edu/~kmcrane/Projects/NonmanifoldLaplace/NonmanifoldLaplace.pdf

@@ -40,7 +40,7 @@ class MeshVoxelizer:
         """
         try:
             return MeshVoxelizer.voxelize_openvdb_to_coords(mesh, voxel_size, fill_interior=fill_interior)
-        except (ImportError, RuntimeError):
+        except (ImportError, RuntimeError, AttributeError):
             return MeshVoxelizer.voxelize_native(mesh, voxel_size, fill_interior=fill_interior)
 
     @staticmethod
@@ -114,6 +114,8 @@ class MeshVoxelizer:
             import openvdb
         except ImportError:
             raise ImportError("openvdb is not installed. Please install it to use this method.")
+        if not hasattr(openvdb, "createLinearTransform") or not hasattr(openvdb, "FloatGrid"):
+            raise ImportError("The installed openvdb bindings do not provide polygon voxelization.")
 
         points = np.array([(v.x, v.y, v.z) for v in mesh.vertices], dtype=np.float32)
         triangles = np.array([tuple(f) for f in mesh.faces], dtype=np.uint32)
@@ -177,7 +179,12 @@ class MeshVoxelizer:
     @staticmethod
     def save_vdb(grid, filename: str):
         """Saves an OpenVDB grid to a file."""
-        import openvdb
+        try:
+            import openvdb
+        except ImportError as exc:
+            raise ImportError("openvdb is not installed.") from exc
+        if not hasattr(openvdb, "GridBase"):
+            raise ImportError("The installed openvdb bindings do not provide GridBase.")
 
         if not isinstance(grid, openvdb.GridBase):
             raise ImportError("Invalid OpenVDB grid")

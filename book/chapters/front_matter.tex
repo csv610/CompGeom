@@ -23,6 +23,22 @@ Each algorithm entry follows a consistent structure:
 
 Readers may approach the book topically or use it as a reference for individual algorithms. Cross-references between chapters are provided where algorithms build upon one another.
 
+\section*{Companion Code and Reproducibility}
+The accompanying repository contains the Python package, tests, examples, and
+this \LaTeX{} source tree. From the repository root, install the package in
+editable mode with \texttt{python -m pip install -e .}, run the tests with
+\texttt{pytest -q}, and build this book with \texttt{make -C book}. The book
+assumes Python~3.12 or newer. Reproduction reports should record the commit
+identifier, Python version, operating system, random seeds, input-data hashes,
+coordinate units, and numerical-kernel configuration. Small fixtures should
+be preferred over private or unstable datasets so that every example can be
+rerun by a reader.
+
+Results involving floating-point predicates are not reproducible merely
+because the source code is fixed. Record the predicate policy, tolerance or
+exact-arithmetic fallback, and the expected degeneracy convention alongside
+any generated figure or benchmark.
+
 \chapter*{Introduction}
 \addcontentsline{toc}{chapter}{Introduction}
 

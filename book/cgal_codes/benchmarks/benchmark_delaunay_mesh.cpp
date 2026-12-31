@@ -1,3 +1,4 @@
+#include <argparse/argparse.hpp>
 #include <CGAL/Constrained_Delaunay_triangulation_2.h>
 #include <CGAL/Delaunay_mesh_face_base_2.h>
 #include <CGAL/Delaunay_mesh_size_criteria_2.h>
@@ -21,25 +22,7 @@ using Clock = std::chrono::steady_clock;
 
 static void usage(const char* program) {
   std::cerr << "usage: " << program
-            << " --dimension 2|3 [--seed number] [--refine-max-edge value]\n";
-}
-
-static int dimension(int argc, char** argv) {
-  for (int i = 1; i + 1 < argc; ++i)
-    if (std::string(argv[i]) == "--dimension") return std::stoi(argv[i + 1]);
-  return 0;
-}
-
-static std::uint64_t seed(int argc, char** argv) {
-  for (int i = 1; i + 1 < argc; ++i)
-    if (std::string(argv[i]) == "--seed") return std::stoull(argv[i + 1]);
-  return 42;
-}
-
-static double refine_max_edge(int argc, char** argv) {
-  for (int i = 1; i + 1 < argc; ++i)
-    if (std::string(argv[i]) == "--refine-max-edge") return std::stod(argv[i + 1]);
-  return 0.0;
+            << " [-d|--dimension] 2|3 [-s|--seed] number [-r|--refine-max-edge] value\n";
 }
 
 static void benchmark_2d(std::uint64_t random_seed, double max_edge) {
@@ -88,18 +71,22 @@ static void benchmark_3d(std::uint64_t random_seed) {
 }
 
 int main(int argc, char** argv) {
-  const int requested_dimension = dimension(argc, argv);
-  if (requested_dimension != 2 && requested_dimension != 3) {
-    usage(argv[0]);
-    return 2;
-  }
   try {
-    const double max_edge = refine_max_edge(argc, argv);
+    argparse::ArgumentParser program("benchmark_delaunay_mesh");
+    program.add_argument("-d", "--dimension").required().scan<'i', int>();
+    program.add_argument("-s", "--seed").default_value(std::uint64_t{42}).scan<'u', std::uint64_t>();
+    program.add_argument("-r", "--refine-max-edge").default_value(0.0).scan<'g', double>();
+    program.parse_args(argc, argv);
+    const int requested_dimension = program.get<int>("--dimension");
+    const auto random_seed = program.get<std::uint64_t>("--seed");
+    const double max_edge = program.get<double>("--refine-max-edge");
+    if (requested_dimension != 2 && requested_dimension != 3)
+      throw std::invalid_argument("dimension must be 2 or 3");
     if (max_edge < 0.0) throw std::invalid_argument("refine-max-edge must be nonnegative");
     if (requested_dimension == 3 && max_edge > 0.0)
       throw std::invalid_argument("3D quality refinement is not enabled in this benchmark");
-    if (requested_dimension == 2) benchmark_2d(seed(argc, argv), max_edge);
-    else benchmark_3d(seed(argc, argv));
+    if (requested_dimension == 2) benchmark_2d(random_seed, max_edge);
+    else benchmark_3d(random_seed);
   } catch (const std::exception& error) {
     std::cerr << "error: " << error.what() << '\n';
     return 1;

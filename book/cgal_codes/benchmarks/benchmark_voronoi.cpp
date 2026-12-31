@@ -1,3 +1,4 @@
+#include <argparse/argparse.hpp>
 #include <CGAL/Delaunay_triangulation_2.h>
 #include <CGAL/Delaunay_triangulation_3.h>
 #include <CGAL/Exact_predicates_inexact_constructions_kernel.h>
@@ -15,19 +16,7 @@ using Kernel = CGAL::Exact_predicates_inexact_constructions_kernel;
 using Clock = std::chrono::steady_clock;
 
 static void usage(const char* program) {
-  std::cerr << "usage: " << program << " --dimension 2|3 [--seed number]\n";
-}
-
-static int dimension(int argc, char** argv) {
-  for (int i = 1; i + 1 < argc; ++i)
-    if (std::string(argv[i]) == "--dimension") return std::stoi(argv[i + 1]);
-  return 0;
-}
-
-static std::uint64_t seed(int argc, char** argv) {
-  for (int i = 1; i + 1 < argc; ++i)
-    if (std::string(argv[i]) == "--seed") return std::stoull(argv[i + 1]);
-  return 42;
+  std::cerr << "usage: " << program << " [-d|--dimension] 2|3 [-s|--seed] number\n";
 }
 
 static void benchmark_2d(std::uint64_t random_seed) {
@@ -82,14 +71,17 @@ static void benchmark_3d(std::uint64_t random_seed) {
 }
 
 int main(int argc, char** argv) {
-  const int requested_dimension = dimension(argc, argv);
-  if (requested_dimension != 2 && requested_dimension != 3) {
-    usage(argv[0]);
-    return 2;
-  }
   try {
-    if (requested_dimension == 2) benchmark_2d(seed(argc, argv));
-    else benchmark_3d(seed(argc, argv));
+    argparse::ArgumentParser program("benchmark_voronoi");
+    program.add_argument("-d", "--dimension").required().scan<'i', int>();
+    program.add_argument("-s", "--seed").default_value(std::uint64_t{42}).scan<'u', std::uint64_t>();
+    program.parse_args(argc, argv);
+    const int requested_dimension = program.get<int>("--dimension");
+    const auto random_seed = program.get<std::uint64_t>("--seed");
+    if (requested_dimension != 2 && requested_dimension != 3)
+      throw std::invalid_argument("dimension must be 2 or 3");
+    if (requested_dimension == 2) benchmark_2d(random_seed);
+    else benchmark_3d(random_seed);
   } catch (const std::exception& error) {
     std::cerr << "error: " << error.what() << '\n';
     return 1;

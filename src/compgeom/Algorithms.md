@@ -66,6 +66,10 @@ Voronoi Diagrams
 Kinetic Voronoi
 Affine Heat Flow
 Mesh Connected Components
+Mesh Vertex-Vertex Graph
+Mesh Dual Graph
+BFS Spanning Tree
+DFS Spanning Tree
 Mesh Cut Loops
 Discrete Morse Theory
 Functional Maps

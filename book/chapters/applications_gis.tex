@@ -1,43 +1,512 @@
 \chapter{Computational Geometry for GIS}
 \label{ch:applications_gis}
 
-% Stub: outline only; content to be written.
+Geographic information systems (GIS)\index{GIS} store, index, overlay, and
+analyze the spatial data behind maps: parcel boundaries, road networks,
+elevation surfaces, service regions. Every operation is a computational
+geometry problem in disguise. This chapter reads the geometry in the GIS
+vocabulary: how data is represented (Section~\ref{sec:gis_data}), indexed
+(Section~\ref{sec:gis_indexing}), and combined by overlay
+(Section~\ref{sec:gis_overlay}); how point-in-region and proximity queries
+are answered (Sections~\ref{sec:gis_point_in_region} and
+\ref{sec:gis_proximity}); how Voronoi diagrams partition space into service
+regions (Section~\ref{sec:gis_voronoi}); how terrain is represented,
+triangulated, and contoured (Sections~\ref{sec:gis_terrain}--\ref{sec:gis_dem});
+and how maps are generalized (Section~\ref{sec:gis_generalization}). We close
+with a case study on facility location (Section~\ref{sec:gis_case_study}) and
+a project (Section~\ref{sec:gis_project}). The theory chapters --- range
+searching (Chapter~\ref{ch:range_searching}), point location
+(Chapter~\ref{ch:point_location}), polygon operations
+(Chapter~\ref{ch:polygon_ops}), Voronoi diagrams
+(Chapter~\ref{ch:voronoi_diagrams}), Delaunay triangulations
+(Chapter~\ref{ch:delaunay_triangulations}), and mesh generation
+(Chapter~\ref{ch:mesh_generation}) --- supply the algorithms; this chapter
+maps geographic questions onto them.
 
 \section{Geographic Data}
 \label{sec:gis_data}
 
+A GIS models the world as a set of \emph{features}\index{feature (GIS)} in a
+coordinate system. The distinguishing characteristic is \emph{scale}: a
+metropolitan road layer holds millions of polylines, a national cadastre
+hundreds of millions of parcels; the representation determines which
+analyses are possible.
+
+\begin{definition}[Vector Data]\label{def:gis_vector}
+  \textbf{Vector data}\index{vector data} represents geographic objects as
+  coordinate geometry: points, polylines, polygons (closed chains, possibly
+  with holes). Attributes are stored separately from the geometry.
+\end{definition}
+
+\begin{definition}[Polyline]\label{def:gis_polyline}
+  A \textbf{polyline}\index{polyline} is a piecewise-linear curve with
+  vertices $p_1, \dots, p_n \in \mathbb{R}^2$ joined by the segments
+  $p_i p_{i+1}$; a closed, non-self-intersecting polyline is a
+  \textbf{simple polygon}.
+\end{definition}
+
+\begin{definition}[Raster Data]\label{def:gis_raster}
+  \textbf{Raster data}\index{raster data} represents a continuous quantity
+  as a regular $m \times n$ grid of cells, each carrying one value
+  (elevation, land cover); the grid is fixed by its cell size, origin, and
+  orientation.
+\end{definition}
+
+Vector and raster are dual views of the same geography: vectors are compact
+for crisp discrete objects, rasters are natural for continuous sensor
+fields. \emph{Rasterization} converts features to cells; \emph{vectorization}
+(Section~\ref{sec:gis_dem}) extracts contours and boundaries from grids.
+Production systems keep both, aligned through a common \emph{spatial
+reference system}\index{spatial reference system}.
+
+The \emph{simple features}\index{simple features} model \cite{opengeospatial2011}
+standardizes the vector geometry. In the \emph{spaghetti} (non-topological)
+model each feature stores its own coordinates --- the model behind GeoJSON
+\cite{rfc7946} and the Shapefile format \cite{esri1998}. In a
+\emph{topological} model, shared geometry is stored once in a planar
+partition --- the half-edge structure of Chapter~\ref{ch:half_edge}
+(Section~\ref{sec:halfedge_representation}) --- and features reference arcs.
+Topological storage makes overlay (Section~\ref{sec:gis_overlay}) reliable;
+the validity checks of Chapter~\ref{ch:mesh_analysis} keep such datasets
+consistent. See \cite{worboys2004,longley2015} for the full treatment.
+
 \section{Spatial Indexing}
 \label{sec:gis_indexing}
+
+The central query of a GIS is \emph{find all features intersecting this
+window} (Section~\ref{sec:rangesearch_queries}). With feature counts in the
+millions, the answer is a lookup in a spatial index, which must (i) handle
+two-dimensional objects, (ii) support insertion and deletion, and (iii) be
+disk-friendly with page-sized nodes. The structures of
+Chapter~\ref{ch:spatial_structures} trade these off.
+
+\begin{definition}[Minimum Bounding Rectangle]\label{def:gis_mbr}
+  The \textbf{minimum bounding rectangle (MBR)}\index{bounding box} of a
+  geometry is the smallest axis-aligned rectangle containing it --- the
+  conservative first filter of virtually every spatial index.
+\end{definition}
+
+\begin{definition}[R-tree]\label{def:gis_rtree}
+  An \textbf{R-tree}\index{R-tree} is a balanced tree whose nodes store the
+  MBRs of their children; a window query descends from the root, visiting
+  children whose MBRs intersect the query and pruning the rest.
+\end{definition}
+
+The R-tree of \cite{guttman1984} is the workhorse of spatial databases; the
+$R^*$-tree variant of \cite{beckmann1990} minimizes sibling MBR overlap and
+is what PostGIS and GEOS (Section~\ref{sec:app_soft_geose}) implement. The
+growth bounds and packing strategies are in Section~\ref{sec:r_tree}.
+
+\begin{definition}[Quadtree]\label{def:gis_quadtree}
+  A \textbf{quadtree}\index{quadtree} subdivides space hierarchically: each
+  node covers a square cell that is a leaf or is split into four equal
+  children. Point quadtrees \cite{finkel1974} store points at internal
+  nodes; region quadtrees \cite{samet1984} subdivide until a leaf is
+  uniform.
+\end{definition}
+
+\begin{definition}[Grid Index]\label{def:gis_grid_index}
+  A \textbf{grid index}\index{grid index} partitions the plane into fixed
+  equal cells and attaches each feature to every cell its MBR covers; a
+  window query inspects only intersecting cells. Grids suit dynamic,
+  in-memory datasets (Section~\ref{sec:uniform_grids}).
+\end{definition}
+
+Quadtrees adapt resolution to density and serve hierarchical rasters
+(pyramids, Section~\ref{sec:gis_large_scale}) \cite{samet2006}; grids
+degrade when MBRs are large relative to cells. A space-filling
+curve\index{space-filling curve} maps the plane onto the line so nearby
+cells get nearby keys: the Morton (Z-order) code \cite{morton1966}
+interleaves coordinate bits (Definition~\ref{def:z_order_index},
+Example~\ref{ex:morton_code}), and the Hilbert curve \cite{hilbert1891}
+improves locality at a higher mapping cost (Section~\ref{sec:hilbert_curve}).
+The trade-offs --- the Hilbert locality bound
+(Theorem~\ref{thm:hilbert_locality}) versus Morton's cheap bit arithmetic
+--- are analyzed in Chapter~\ref{ch:space_filling_curves}. PostGIS stores
+features ordered by curve index, and a window query becomes a set of
+index-range scans.
+
+\begin{example}[Morton Code]\label{ex:gis_morton}
+  The cell $(3,5)$ has binary coordinates $x = 11$, $y = 101$; interleaving
+  the bits ($y$ first) gives the index $110111 = 55$ (the full construction
+  is Example~\ref{ex:morton_code} in Chapter~\ref{ch:space_filling_curves}).
+\end{example}
+
+The choice of index is a data-shape decision: many small features favor the
+R-tree or grid, clustered points the quadtree, few very long features the
+Hilbert-key layout.
+
+\index{Morton code}\index{Hilbert curve}\index{Z-order}
 
 \section{Map Overlay}
 \label{sec:gis_overlay}
 
+Overlay is the GIS analogue of Boolean algebra for maps: given two layers
+(parcels and flood zones), produce a layer whose features are the
+intersections of the inputs (``parcels partly flooded''). Overlay splits
+every edge at every intersection, reassembles the pieces into valid
+polygons, and keeps the attributes of both inputs.
+
+\subsection{1. Overview}
+
+Overlay uses the machinery of polygon Boolean operations
+(Section~\ref{sec:polygon_boolean}, Chapter~\ref{ch:polygon_ops}): (i) find
+all edge intersections by a plane sweep
+(Section~\ref{sec:segint_bentley_ottmann}); (ii) split both edge sets at the
+intersections; (iii) classify each segment against the other layer; and
+(iv) assemble the pieces selected by the operator --- intersection, union,
+difference, or symmetric difference.
+
+\subsection{2. Definitions}
+
+\begin{definition}[Overlay Operator]\label{def:gis_overlay}
+  Let $A$ and $B$ be planar subdivisions. Their \textbf{overlay} is the
+  subdivision refined so every face lies in one of the cells $A \cap B$,
+  $A \cup B$, $A \setminus B$, or their symmetric difference.
+\end{definition}
+
+\begin{definition}[Map Layer]\label{def:gis_layer}
+  A \textbf{layer}\index{map layer} is a planar subdivision with attributes
+  per face. Overlay requires the topological form
+  (Section~\ref{sec:gis_data}), because a boundary shared by two polygons
+  must be split identically in both.
+\end{definition}
+
+\begin{definition}[Consistent Winding]\label{def:gis_winding}
+  \textbf{Consistent winding}\index{winding} requires every input polygon
+  to follow one orientation rule, so classification reduces to a sign test
+  (Definition~\ref{def:pb_consistent_winding}).
+\end{definition}
+
+\subsection{3. Theory}
+
+Vatti's sweep \cite{vatti1992} interleaves both layers in one sweep-line
+status; Greiner--Hormann \cite{greiner1998} walks both boundaries, flipping
+entry/exit state at each intersection; Weiler--Atherton \cite{weiler1977}
+builds the split-edge graph and traverses face boundaries.
+
+\begin{theorem}[Overlay Complexity]\label{thm:gis_overlay}
+  For two layers with $n$ and $m$ edges and $k$ intersection points, overlay
+  can be computed in $O\bigl((n+m+k)\log(n+m)\bigr)$ time and $O(n+m+k)$
+  space by sweep-line intersection.
+\end{theorem}
+
+This matches polygon Boolean operations (Theorem~\ref{thm:pb_complexity},
+Section~\ref{sec:polygon_boolean}) and red--blue segment intersections
+(Section~\ref{sec:segint_red_blue}).
+
+\subsection{4. Pseudocode}
+
+\begin{algorithm}[htbp]
+\caption{Map Overlay by Splitting and Classification}
+\label{alg:gis_overlay}
+\begin{algorithmic}[1]
+\Require Two planar subdivisions $A$, $B$ (consistent winding), operator $\oplus$.
+\Ensure The overlay subdivision as output polygons.
+\Function{MapOverlay}{$A$, $B$, $\oplus$}
+  \State $I \gets \Call{SweepIntersections}{\text{edges}(A), \text{edges}(B)}$
+  \State Split every edge of $A$ and $B$ at the points of $I$
+  \For{each split segment $e$ of $A$}
+    \State $e.\text{inside} \gets \text{inside}(e.\text{midpoint}, B)$
+  \EndFor
+  \For{each split segment $e$ of $B$}
+    \State $e.\text{inside} \gets \text{inside}(e.\text{midpoint}, A)$
+  \EndFor
+  \State $S \gets \{\,e : e.\text{inside} \text{ selected by } \oplus\,\}$
+  \State \Return \Call{Assemble}{S}
+  \Comment{trace face cycles through the split edges}
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+The classification step uses the point-in-polygon test of
+Section~\ref{sec:gis_point_in_region}; assembly traverses the split graph as
+in Algorithm~\ref{alg:polygon_boolean}.
+
+\subsection{5. Parameter Selection}
+
+\begin{itemize}
+\item \textbf{Tolerance}: an epsilon decides when an intersection coincides
+  with a vertex or edges are collinear (Definition~\ref{def:pb_epsilon});
+  too large merges features, too small leaves slivers.
+\item \textbf{Winding}: inputs must agree on orientation
+  (Definition~\ref{def:gis_winding}).
+\item \textbf{Snapping}: nearby vertices snap to a common grid so shared
+  boundaries match exactly.
+\end{itemize}
+
+\subsection{6. Complexity}
+
+\begin{itemize}
+\item \textbf{Time}: $O\bigl((n+m+k)\log(n+m)\bigr)$ for the sweep plus
+  $O(k)$ for splitting and classification.
+\item \textbf{Space}: $O(n+m+k)$.
+\item \textbf{Output}: can be quadratic even for simple inputs (two combs),
+  so output-sensitive behavior is essential.
+\end{itemize}
+
+\subsection{7. Usages}
+
+\begin{itemize}
+\item \textbf{Intersection}: parcels with flood zones.
+\item \textbf{Union}: dissolving county borders into a state view.
+\item \textbf{Difference}: excluding wetlands from buildable land.
+\item \textbf{Symmetric difference}: conflation, detecting mismatches
+  between two editions of a layer.
+\end{itemize}
+
+\subsection{8. Testing Methods and Edge Cases}
+
+\begin{itemize}
+\item \textbf{Shared edges and vertices}: unions of polygons sharing an edge
+  or corner must have no zero-width cracks.
+\item \textbf{Holes and slivers}: results inherit holes (assembly must
+  handle nested cycles); near-degenerate output is filtered by tolerance.
+\item \textbf{Validity}: inputs must be simple polygons; GEOS and JTS run a
+  validity precheck \cite{geos,jts}. Validate by comparing areas under the
+  identity $\operatorname{area}(A) + \operatorname{area}(B) =
+  \operatorname{area}(A\cup B) + \operatorname{area}(A\cap B)$.
+\end{itemize}
+
+\subsection{9. References}
+
+The canonical references are Vatti \cite{vatti1992}, Greiner and Hormann
+\cite{greiner1998}, and Weiler and Atherton \cite{weiler1977};
+Chapter~\ref{ch:polygon_ops} develops the full theory and \cite{berg2008}
+the sweep foundations. Production implementations (GEOS, JTS, Shapely) are
+surveyed in Appendix~\ref{app:software} (Section~\ref{sec:app_soft_geose}).
+
 \section{Point-in-Region Queries}
 \label{sec:gis_point_in_region}
 
-\section{Proximity Analysis}
+Deciding whether a point lies inside a polygon is the most frequent
+primitive in a GIS: every map click, geocoded address, and GPS trace snapped
+to a census tract is one point-in-polygon test. GIS polygons are large,
+often with holes, and sometimes self-intersecting.
+
+\subsection{1. Overview}
+
+The \emph{ray-casting} (even--odd) test casts a horizontal ray and counts
+boundary crossings; an odd count means inside. The \emph{winding-number}
+test counts signed crossings and reports inside exactly when the winding
+number is nonzero. Both are developed in
+Section~\ref{sec:point_in_polygon_winding} of Chapter~\ref{ch:polygon_ops}
+and in \cite{sunday2001,hormann2001}.
+
+\subsection{2. Definitions}
+
+\begin{definition}[Ray Casting]\label{def:gis_ray_cast}
+  For a query point $q$ not on the boundary of a simple polygon $P$, cast a
+  ray from $q$ and count intersections with the edges of $P$; an odd count
+  means $q$ is inside $P$ (the \emph{even--odd rule}).
+\end{definition}
+
+\begin{definition}[Winding Number]\label{def:gis_winding_number}
+  The \textbf{winding number}\index{winding number} of $q$ with respect to
+  an oriented boundary is $w(q) = \frac{1}{2\pi} \sum_i \Delta\theta_i$, the
+  signed revolutions of the boundary around $q$; $q$ is inside iff $w(q)
+  \neq 0$ (Definition~\ref{def:winding_number}).
+\end{definition}
+
+\subsection{3. Theory}
+
+The even--odd rule is correct for simple polygons by the Jordan curve
+theorem; the winding rule is correct for any closed curve, including
+self-intersecting ones, and agrees with even--odd on simple polygons (the
+definition used in \cite{jacobson2013} for incomplete shapes). The subtlety
+is entirely in the degenerate cases --- a ray through a vertex or along an
+edge --- resolved by the half-open convention of counting an edge only when
+its upper endpoint is strictly above the ray
+(Theorem~\ref{thm:winding_correctness}).
+
+\subsection{4. Pseudocode}
+
+\begin{algorithm}[htbp]
+\caption{Ray-Casting Point-in-Polygon Test}
+\label{alg:gis_ray_cast}
+\begin{algorithmic}[1]
+\Require Point $q = (q_x, q_y)$, polygon $P$ with vertices $p_1,\dots,p_n$.
+\Ensure True if $q$ is inside $P$, False otherwise.
+\Function{PointInPolygon}{$q$, $P$}
+  \State $inside \gets \text{False}$
+  \For{$i \gets 1$ \textbf{to} $n$}
+    \State $a \gets p_i$; \quad $b \gets p_{i \bmod n + 1}$
+    \If{$a_y \leq q_y < b_y$ \textbf{or} $b_y \leq q_y < a_y$}
+      \State $x_{\text{int}} \gets a_x + (q_y - a_y) \cdot \frac{b_x - a_x}{b_y - a_y}$
+      \If{$x_{\text{int}} > q_x$}
+        \State $inside \gets \text{not } inside$
+      \EndIf
+    \EndIf
+  \EndFor
+  \State \Return $inside$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+The half-open test counts a vertex on exactly one of its incident edges; the
+signed variant is Algorithm~\ref{alg:winding_number} of
+Chapter~\ref{ch:polygon_ops}.
+
+\subsection{5. Parameter Selection}
+
+\begin{itemize}
+\item \textbf{Boundary convention}: points on an edge are neither clearly in
+  nor out; the rule must agree with overlay (Section~\ref{sec:gis_overlay}).
+\item \textbf{Predicates}: use the robust predicates of
+  Chapter~\ref{ch:geometric_predicates}.
+\item \textbf{Indexing}: for repeated queries build the trapezoidal-map
+  locator (Section~\ref{sec:point_location_trapezoidal},
+  Chapter~\ref{ch:point_location}) for $O(\log n)$ per query, or use the
+  visibility walk (Section~\ref{sec:point_location_walking}).
+\end{itemize}
+
+\subsection{6. Complexity}
+
+\begin{itemize}
+\item \textbf{Naive}: $O(n)$ per query, $O(1)$ space
+  (Algorithm~\ref{alg:gis_ray_cast}) --- adequate for single clicks.
+\item \textbf{Preprocessed}: $O(\log n)$ per query after $O(n\log n)$
+  preprocessing \cite{berg2008,lee1977} (Chapter~\ref{ch:point_location}).
+\end{itemize}
+
+\subsection{7. Usages}
+
+\begin{itemize}
+\item \textbf{Geocoding}: locating an address point in a parcel or tract.
+\item \textbf{Catchment checks}: deciding whether a sample falls inside a
+  study region.
+\item \textbf{Classification}: the inside test driving overlay
+  (Section~\ref{sec:gis_overlay}) and rasterization.
+\end{itemize}
+
+\subsection{8. Testing Methods and Edge Cases}
+
+\begin{itemize}
+\item \textbf{Vertex and horizontal-edge crossings}: a ray through a vertex
+  must count it exactly once; collinear edges are skipped by the half-open
+  convention.
+\item \textbf{Holes and self-intersections}: validate against even--odd and
+  winding references and a brute-force reference.
+\item \textbf{Numerical limits}: points within $10^{-9}$ of an edge need the
+  predicates of \cite{shewchuk1997}.
+\end{itemize}
+
+\subsection{9. References}
+
+Sunday \cite{sunday2001} gives practical crossing tests; Hormann and Agathos
+\cite{hormann2001} treat arbitrary polygons; Lee and Preparata \cite{lee1977}
+and the textbooks \cite{berg2008,deberg2008} the preprocessing approach; the
+generalized winding number of \cite{jacobson2013} extends the test to
+incomplete boundaries.
+
+\section{Proximity Queries}
 \label{sec:gis_proximity}
 
-\section{Voronoi-Based Service Regions}
+Nearest-neighbor and range queries support address matching, service-area
+analysis, map labeling, and spatial joins. For a single query, a linear scan
+is often adequate; for repeated queries, an R-tree, kd-tree, or Voronoi
+diagram provides a reusable spatial index. The distance model must be chosen
+before indexing: Euclidean distance is appropriate in a projected local
+coordinate system, while longitude/latitude data require a geodesic or an
+appropriate projection.
+
+\begin{algorithm}[htbp]
+\caption{Nearest Feature with Bounding-Box Pruning}
+\label{alg:gis_nearest}
+\begin{algorithmic}[1]
+\Require Query point $q$, spatial index $T$
+\Ensure The feature nearest to $q$
+\Function{Nearest}{$q,T$}
+  \State $best \gets \infty$; $answer \gets \varnothing$
+  \State Push the root of $T$ into a queue keyed by box distance
+  \While{the queue is not empty}
+    \State Pop node $N$ with lower bound $d_N$
+    \If{$d_N \ge best$} \State \textbf{continue} \EndIf
+    \For{each child or feature $x$ of $N$}
+      \State Compute the exact distance $d(q,x)$ when $x$ is a feature
+      \State Update $(best,answer)$ or enqueue the child by its lower bound
+    \EndFor
+  \EndWhile
+  \State \Return $answer$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+The lower-bound test is safe because an object's bounding box cannot be
+closer than the object itself. Tests should include ties, empty layers,
+duplicate geometries, features crossing the antimeridian, and queries on a
+feature boundary. The corresponding structures and complexity bounds are
+developed in Chapters~\ref{ch:spatial_structures} and~\ref{ch:proximity}.
+
+\section{Voronoi Service Regions}
 \label{sec:gis_voronoi}
 
-\section{Terrain Representation}
+Given facility sites, the Voronoi cell of a site is its region of closest
+service. Clipping cells to a study boundary produces a useful catchment map;
+weighted sites model travel time, capacity, or facility priority. A production
+workflow records the projection, treats coincident facilities explicitly, and
+validates that the clipped cells form a partition with no gaps.
+
+\section{Terrain and Elevation Models}
 \label{sec:gis_terrain}
 
-\section{Triangulated Irregular Networks}
-\label{sec:gis_tin}
+Terrain is commonly represented by a raster digital elevation model (DEM), a
+triangulated irregular network (TIN), or a point cloud. A TIN preserves
+breaklines with fewer samples, while a raster has predictable neighborhood
+access and is convenient for convolution and finite differences. Boundary
+conditions, missing cells, vertical units, and the horizontal datum must be
+recorded as part of the dataset rather than hidden in the algorithm.
 
-\section{Digital Elevation Models}
+\section{Contour Extraction from DEMs}
 \label{sec:gis_dem}
+
+Contour extraction intersects each grid cell with a level set and joins the
+resulting segments into polylines. Marching squares has sixteen local cases;
+the two ambiguous saddle cases require a documented tie rule or an
+asymptotic-decider test. After stitching, each contour should be checked for
+consistent orientation, duplicate vertices, and continuity across tile
+boundaries. The voxel and surface chapters provide the three-dimensional
+analogue.
 
 \section{Map Generalization}
 \label{sec:gis_generalization}
 
-\section{Large-Scale Spatial Data}
-\label{sec:gis_large_scale}
+Generalization reduces detail when a map is displayed at a smaller scale.
+Polyline simplification, polygon merging, vertex displacement, and
+conflict-aware label placement must preserve the topological relationships
+that matter at the target scale. A useful test suite measures both geometric
+error (Hausdorff or Fréchet distance) and topological error (components,
+holes, and intersections).
 
-\section{Case Study: Geographic Facility Location}
+\section{Case Study: Facility Location}
 \label{sec:gis_case_study}
 
-\section{Project}
+Consider placing emergency facilities to minimize the worst response distance
+to demand points. Build a projected point layer, construct a Voronoi diagram
+for candidate sites, intersect cells with the demand region, and evaluate the
+objective using the nearest-feature structure. Report the coordinate reference
+system, input provenance, distance metric, tie policy, and validation checks
+for empty, duplicated, and boundary points.
+
+\section{Large-Scale GIS and Tiled Processing}
+\label{sec:gis_large_scale}
+
+Datasets larger than memory require external-memory indexes, spatial tiles,
+and multiresolution pyramids. A tiled algorithm must use overlap halos so
+features crossing tile boundaries are not lost, then deduplicate and stitch
+partial results. Tile size is a performance parameter, not a geometric
+tolerance: correctness must be invariant under a different tiling. Benchmark
+both I/O volume and CPU time, and preserve deterministic ordering when
+results are merged.
+
+\section{Project: Reproducible GIS Overlay Pipeline}
 \label{sec:gis_project}
+
+Implement a small pipeline that reads two polygon layers and an elevation
+grid, performs overlay and point-in-region queries, extracts contours, and
+answers a facility-location query. Include a manifest containing the source
+coordinate system, units, input hashes, algorithm parameters, random seed,
+and software version. Validate area identities, polygon validity, contour
+continuity, tile invariance, and agreement with a trusted library on small
+inputs. Publish one small fixture dataset and a command that regenerates the
+figures and summary table.

@@ -1,4 +1,4 @@
-#include "point_io.h"
+#include <compgeom_cgal/io.h>
 #include <CGAL/Delaunay_triangulation_2.h>
 #include <CGAL/Exact_predicates_inexact_constructions_kernel.h>
 #include <CGAL/Object.h>

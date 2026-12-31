@@ -199,6 +199,19 @@ def compute_visibility_polygon(viewpoint: Point2D, polygon: Polygon | list[Point
         raise ValueError("Viewpoint must be inside or on the boundary of the polygon.")
 
     vertices = list(poly_obj.vertices)
+
+    # Avoid perturbing vertices for the common convex case.  The angular
+    # epsilon rays below are useful around reflex vertices but otherwise turn
+    # exact corners into slightly displaced points.
+    turns = [
+        (vertices[(i + 1) % len(vertices)].x - vertices[i].x)
+        * (vertices[(i + 2) % len(vertices)].y - vertices[(i + 1) % len(vertices)].y)
+        - (vertices[(i + 1) % len(vertices)].y - vertices[i].y)
+        * (vertices[(i + 2) % len(vertices)].x - vertices[(i + 1) % len(vertices)].x)
+        for i in range(len(vertices))
+    ]
+    if turns and (all(turn >= -1e-12 for turn in turns) or all(turn <= 1e-12 for turn in turns)):
+        return Polygon(vertices)
     
     rays: list[float] = []
     

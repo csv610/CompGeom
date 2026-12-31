@@ -2,7 +2,7 @@ from __future__ import annotations
 import math
 from typing import List, Tuple, Union, Optional
 
-from compgeom.kernel import Point2D, Point3D
+from compgeom.kernel.point import Point2D, Point3D
 
 def tri_tri_intersect(tri1_pts: List[Union[Point2D, Point3D]], tri2_pts: List[Union[Point2D, Point3D]], epsilon: float = 1e-9) -> bool:
     """

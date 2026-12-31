@@ -1,40 +1,996 @@
 \chapter{Computational Geometry for Computer Graphics}
 \label{ch:applications_graphics}
 
-% Stub: outline only; content to be written.
+\index{computer graphics}
 
 \section{Geometric Modeling}
 \label{sec:graphics_modeling}
 
+Rendering and simulation consume geometry: every image a computer
+produces is computed from points, polygons, and parametric surfaces,
+and every algorithm of this chapter is a geometric algorithm in
+disguise. This chapter follows a single frame through the pipeline that
+turns a scene description into pixels --- modeling
+(\ref{sec:graphics_modeling}), acceleration structures
+(\ref{sec:graphics_acceleration}, \ref{sec:graphics_bvh}), intersection
+tests (\ref{sec:graphics_ray_intersection}), the hidden-surface problem
+(\ref{sec:graphics_hidden_surface}) and clipping
+(\ref{sec:graphics_clipping}), mesh processing
+(\ref{sec:graphics_mesh_processing}), collision detection
+(\ref{sec:graphics_collision}), the real-time disciplines
+(\ref{sec:graphics_real_time}), and the GPU
+(\ref{sec:graphics_gpu}) --- and shows where the rest of the book plugs
+in.
+
+\index{geometric modeling}\index{boundary representation}
+\textbf{Geometric modeling} creates the shapes to be rendered. Its
+standard output is the \textbf{boundary representation} (B-rep): a
+description of a solid by the surfaces enclosing it.
+
+\begin{definition}[Boundary Representation]\label{def:graphics_brep}
+  A \textbf{boundary representation} of a solid is a closed, oriented,
+  manifold surface mesh together with the combinatorial glue between its
+  faces. For a triangle mesh this is a vertex set
+  $V \subset \mathbb{R}^3$, a triangle set $T$, and the half-edge
+  structure of Chapter~\ref{ch:half_edge} giving constant-time neighbor
+  access.
+\end{definition}
+
+Graphics hardware rasterizes triangles, so a B-rep must be triangulated:
+every simple polygon with $n$ vertices admits a triangulation with
+$n-2$ triangles (Theorem~\ref{thm:ear_clipping_correctness}), and
+ear clipping (Section~\ref{sec:ear_clipping}) is the workhorse that
+tessellates polygon faces. Surfaces defined by point clouds or implicit
+functions enter through the reconstruction and tessellation machinery of
+Chapter~\ref{ch:surface_modeling} (alpha shapes,
+Section~\ref{sec:alpha_shapes}), and the Delaunay refinement of
+Chapter~\ref{ch:mesh_generation} guarantees triangle shape quality
+(Section~\ref{sec:meshgen_quality}), which bounds the numerical behavior
+of interpolation and ray intersection.
+
+\begin{definition}[Manifold Surface Mesh]\label{def:graphics_manifold_mesh}
+  A triangle mesh is \textbf{manifold} if every edge has exactly two
+  incident faces and every vertex has a single fan of faces around it.
+  The manifold tests and Euler characteristic checks of
+  Chapter~\ref{ch:mesh_analysis} (Sections~\ref{sec:manifold_verification}
+  and \ref{sec:euler_characteristic}) are applied to every model entering
+  a production pipeline: non-manifold edges break orientation, clipping,
+  and collision tests.
+\end{definition}
+
+Three further techniques complete the modeling toolkit:
+\begin{itemize}
+  \item \textbf{Boolean modeling}: solids built by union and
+    intersection. For meshes these reduce to the overlay and clipping
+    problems of Chapter~\ref{ch:polygon_ops}
+    (Section~\ref{sec:polygon_boolean}); for half-space solids the
+    binary space partition (Definition~\ref{def:bsp_tree},
+    Section~\ref{sec:bsp_trees}) supports set operations by tree merging
+    \cite{naylor1990}.
+  \item \textbf{Splines and subdivision}: the Bezier and NURBS surfaces
+    of Chapters~\ref{ch:curves_surfaces} and \ref{ch:surface_modeling}
+    (Section~\ref{sec:nurbs_surface}) are tessellated by recursive
+    refinement (Definition~\ref{def:subdivision},
+    Section~\ref{sec:mesh_refinement}); subdivision surfaces
+    \cite{catmull1978} give a smooth limit surface at every level of
+    detail.
+  \item \textbf{Quad-dominant meshing}: many pipelines re-mesh into
+    quads (Section~\ref{sec:triangle_to_quad}) and constrain
+    triangulations with boundary edges through constrained Delaunay
+    triangulations (Section~\ref{sec:delaunay_constrained}).
+\end{itemize}
+
+The result of the modeling stage is a clean, manifold, triangulated
+surface --- the exact input the rest of this chapter consumes.
+
 \section{Spatial Acceleration Structures}
 \label{sec:graphics_acceleration}
+
+\subsection{1. Overview}
+
+Every query in graphics --- a primary ray, a shadow ray, a pick ray, a
+range query --- asks for the objects near a given primitive. Testing a
+ray against every triangle is an $O(n)$ scan, the cost of rendering's
+inner loop. \textbf{Spatial acceleration structures}\index{spatial
+acceleration structure} organize the scene so a query touches only the
+objects in the space it actually visits. This section maps the spatial
+data structures of Chapter~\ref{ch:spatial_structures} onto the
+ray-tracing workload.
+
+\subsection{2. Definitions}
+
+\begin{definition}[Uniform Grid]\label{def:graphics_grid}
+  A \textbf{uniform grid} partitions a bounding box of the scene into
+  $\delta \times \delta \times \delta$ axis-aligned cells and stores in
+  each cell the objects that intersect it; the 3D generalization of the
+  planar grid of Section~\ref{sec:uniform_grids}.
+\end{definition}
+
+\begin{definition}[Scene kd-tree]\label{def:graphics_scene_kdtree}
+  A \textbf{kd-tree} for a scene recursively splits space by
+  axis-aligned planes, storing objects in the leaves --- the tree of
+  Section~\ref{sec:kd_tree} with a splitting rule tuned for ray queries
+  rather than point search. The \textbf{octree}
+  (\ref{sec:quadtree} in 3D) is the analogue that splits cubes into
+  eight children.
+\end{definition}
+
+\subsection{3. Theory}
+
+Acceleration rests on a pruning principle: if a ray does not enter a
+cell or node's region, no object stored there can be hit. The quality of
+the structure is its empty-space elimination. A ray of length $L$
+through a grid of cell size $\delta$ visits $O(L/\delta)$ cells, so the
+rule of thumb $\delta \approx \sqrt[3]{n}\, \ell$ (with $n$ objects of
+average size $\ell$) balances cell count against occupancy
+\cite{foley1995,shirley2005}. A kd-tree descends a root-to-leaf path and
+spends time only on subtrees the ray meets, giving expected $O(\log n)$
+cells visited for well-distributed scenes
+(Theorem~\ref{thm:kd_nn_complexity}); the worst case, a ray threading the
+whole scene, visits $O(n)$ nodes, which is why cost-based splitting
+rules matter.
+
+\subsection{4. Pseudocode}
+
+Grid traversal is a 3D digital differential analyzer: at each step the
+ray advances into the cell with the earliest exit time.
+
+\begin{algorithm}[htbp]
+\caption{Uniform Grid Ray Traversal}
+\label{alg:graphics_grid_traverse}
+\begin{algorithmic}[1]
+\Require Ray $r(t) = o + t\,d$, $t \in [0, t_{\max}]$; grid of cell size $\delta$.
+\Ensure First hit of $r$ among stored objects, or \textsc{None}.
+\State $(i, j, k) \gets$ index of the cell containing $o$
+\State $t_{next}[a] \gets$ entry distance into the next cell along axis $a$; $\Delta t_a \gets \delta / \lvert d_a \rvert$; $s_a \gets \operatorname{sgn}(d_a)$
+\While{true}
+  \If{the current cell is nonempty}
+    \State test every object; keep the closest hit with $t \le t_{\max}$
+  \EndIf
+  \State $a \gets$ axis minimizing $t_{next}[a]$
+  \If{$t_{next}[a] > t_{\max}$} \State \Return best hit (or \textsc{None}) \EndIf
+  \State advance the cell index by $s_a$; $t_{next}[a] \gets t_{next}[a] + \Delta t_a$
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{5. Parameter Selection}
+
+\begin{itemize}
+  \item \textbf{Grid resolution}: too fine a grid stores every large
+    triangle in many cells; too coarse a grid gives heavy cell occupancy.
+    The $\delta \approx \sqrt[3]{n}\,\ell$ heuristic with a cap of about
+    $10^6$ cells works well \cite{foley1995}.
+  \item \textbf{kd-tree splitting}: median splits are balanced but poor
+    at empty-space elimination; production renderers use a cost-based
+    split that minimizes an estimated traversal cost
+    (Section~\ref{sec:graphics_bvh}).
+  \item \textbf{Object multiplicity}: triangles spanning many cells are
+    referenced from each; grids favor small objects, kd-trees and BVHs
+    large ones.
+\end{itemize}
+
+\subsection{6. Complexity}
+
+\begin{itemize}
+  \item \textbf{Build}: $O(n)$ for a grid (hash objects into cells);
+    $O(n \log n)$ for a median-split kd-tree
+    (Theorem~\ref{thm:kd_build_complexity}).
+  \item \textbf{Query}: $O(\text{cells visited})$; grids visit
+    $O(L/\delta)$, kd-trees expected $O(\log n)$ and worst case $O(n)$
+    \cite{berg2008}.
+  \item \textbf{Space}: $O(n)$ for kd-trees; grids add $O(\text{cells})$
+    headers plus $O(n)$ references.
+\end{itemize}
+
+\subsection{7. Usages}
+
+\begin{itemize}
+  \item \textbf{Ray tracing}: every renderer accelerates primary, shadow,
+    and secondary rays with grids, kd-trees, or BVHs
+    \cite{glassner1989,hughes2014}.
+  \item \textbf{Point queries}: photon mapping and splatting run the
+    fixed-radius queries of Section~\ref{sec:fixed_radius_search}.
+  \item \textbf{Collision broad phase}: the same structures prune the
+    pair tests of Section~\ref{sec:graphics_collision}.
+\end{itemize}
+
+\subsection{8. Testing Methods and Edge Cases}
+
+\begin{itemize}
+  \item \textbf{Validation}: compare random rays against the brute-force
+    $O(n)$ scan; require identical nearest-hit triangles.
+  \item \textbf{Ray on a cell boundary}: the axis-min tie-break must be
+    deterministic so cells are not visited twice or skipped.
+  \item \textbf{Degenerate rays}: zero direction components divide by
+    zero in $\Delta t_a$; clamp or special-case axis-aligned rays.
+\end{itemize}
+
+\subsection{9. References}
+
+The grid traversal is due to Amanatides and Woo, collected in
+\cite{glassner1989}; the kd-tree analysis follows
+Chapter~\ref{ch:spatial_structures} and \cite{berg2008}. Engineering
+treatments appear in \cite{foley1995} and \cite{shirley2005}.
 
 \section{Bounding Volume Hierarchies}
 \label{sec:graphics_bvh}
 
+\subsection{1. Overview}
+
+A \textbf{bounding volume hierarchy} (BVH)\index{bounding volume
+hierarchy} is a tree whose leaves hold primitives and whose internal
+nodes store a bounding volume, in graphics almost always an
+axis-aligned box. Unlike kd-trees, BVHs are object-partitioning
+hierarchies: each primitive appears in exactly one leaf, so they adapt
+to moving objects and are the standard structure of modern ray tracers
+and broad-phase collision systems.
+
+\subsection{2. Definitions}
+
+\begin{definition}[Axis-Aligned Bounding Box]\label{def:graphics_aabb}
+  The \textbf{axis-aligned bounding box} (AABB) of a set of points is
+  $\prod_a [\min_a, \max_a]$ coordinatewise; for primitives it is the
+  box of their union, computed in one linear pass and stored by its two
+  extreme corners.
+\end{definition}
+
+\begin{definition}[Bounding Volume Hierarchy]\label{def:graphics_bvh}
+  A \textbf{BVH} is a binary tree over primitives in which each node
+  stores the AABB of its subtree and a leaf holds at most $k$
+  primitives (commonly $1$--$8$). Node boxes nest: a node's box contains
+  its children's boxes.
+\end{definition}
+
+\begin{definition}[Surface Area Heuristic]\label{def:graphics_sah}
+  The \textbf{surface area heuristic} (SAH) estimates the cost of a node
+  $v$ with children $v_L, v_R$ as
+  \[
+  \operatorname{cost}(v) = c_t +
+  \frac{\operatorname{area}(B_{v_L})}{\operatorname{area}(B_v)}
+  \operatorname{cost}(v_L) +
+  \frac{\operatorname{area}(B_{v_R})}{\operatorname{area}(B_v)}
+  \operatorname{cost}(v_R),
+  \]
+  where $c_t$ is the traversal-step cost. A ray uniformly distributed in
+  direction hits a convex box's surface uniformly, so the conditional
+  probability of reaching a child is the ratio of child to parent
+  surface area \cite{hughes2014}.
+\end{definition}
+
+\subsection{3. Theory}
+
+A ray query is a branch-and-bound search: testing a node's box costs
+$O(1)$ (the slab method of Section~\ref{sec:graphics_ray_intersection}),
+and a miss prunes the subtree.
+
+\begin{theorem}[BVH Expected Query Cost]\label{thm:graphics_bvh_cost}
+  For a well-separated scene of $n$ primitives, the expected number of
+  boxes visited by a random ray in a BVH built to minimize the SAH is
+  $O(\log n)$, and the expected number of primitive tests is
+  $O(\log n + p)$, where $p$ is the number of primitives the ray
+  actually intersects.
+\end{theorem}
+
+\begin{proof}
+  The boxes of a BVH at one depth are disjoint, so a ray can enter at
+  most one box per level before pruning exits the tree; the SAH
+  minimizes exactly the nodes visited beyond that path. The formal
+  treatment follows the cost model of \cite{hughes2014}; overlapping
+  boxes degenerate the bound to the $O(n)$ linear scan.
+\end{proof}
+
+The same tree answers the \emph{nearest-object} query by branch and
+bound with a distance bound --- the query of \ref{alg:bvh_distance} in
+Chapter~\ref{ch:proximity} --- and pairwise overlap of two hierarchies
+by recursive box-pair descent \cite{ericson2004}.
+
+\subsection{4. Pseudocode}
+
+\begin{algorithm}[htbp]
+\caption{BVH Construction and Ray Traversal}
+\label{alg:graphics_bvh_traverse}
+\begin{algorithmic}[1]
+\Require Primitives $P$; ray $r(t) = o + t\,d$.
+\Ensure Nearest hit of $r$, or \textsc{None}.
+\Function{BuildBVH}{$P$}
+  \If{$\lvert P \rvert \le k$} \State \Return leaf holding $P$ \EndIf
+  \State choose axis $a$ and plane $\pi$ minimizing the SAH over candidate splits
+  \State $(P_L, P_R) \gets$ partition of $P$ by $\pi$
+  \State \Return interior node with children $\text{BuildBVH}(P_L)$, $\text{BuildBVH}(P_R)$
+\EndFunction
+\Function{TraverseBVH}{$v$, $r$, best}
+  \If{$\text{SlabTest}(r, v.\text{box}) > \text{best}$} \State \Return best \EndIf
+  \If{$v$ is a leaf}
+    \State test each primitive; update best; \State \Return best
+  \EndIf
+  \State $(t_L, t_R) \gets$ entry distances into the child boxes; visit the nearer child first, then the other
+  \State \Return $\text{TraverseBVH}(\text{child}_2, r, \text{TraverseBVH}(\text{child}_1, r, \text{best}))$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{5. Parameter Selection}
+
+\begin{itemize}
+  \item \textbf{Leaf size $k$}: $2$--$4$ for ray tracing; larger leaves
+    trade quality for memory locality \cite{hughes2014}.
+  \item \textbf{SAH constants}: the ratio of traversal to primitive-test
+    cost, roughly $1:1$ to $1:2$, shifts the split between empty cells
+    and balanced trees.
+  \item \textbf{Median vs.\ SAH splits}: median splits build in
+    $O(n \log n)$; SAH binning in $O(n \log^2 n)$ with faster queries.
+  \item \textbf{Refit vs.\ rebuild}: animated scenes refit boxes
+    bottom-up in $O(n)$ per frame, accepting slightly loose boxes.
+\end{itemize}
+
+\subsection{6. Complexity}
+
+\begin{itemize}
+  \item \textbf{Build}: $O(n \log n)$ (median), $O(n \log^2 n)$ (SAH).
+  \item \textbf{Query}: expected $O(\log n)$ nodes
+    (Theorem~\ref{thm:graphics_bvh_cost}); worst case $O(n)$.
+  \item \textbf{Refit}: $O(n)$ per frame. \textbf{Space}: $O(n)$.
+\end{itemize}
+
+\subsection{7. Usages}
+
+\begin{itemize}
+  \item \textbf{Ray tracing}: primary, shadow, and secondary rays share
+    one tree \cite{glassner1989,shirley2005}.
+  \item \textbf{Collision broad phase}: BVH pairs prune the narrow-phase
+    tests of Chapter~\ref{ch:convex_intersection}
+    (Section~\ref{sec:convexint_collision}).
+  \item \textbf{Frustum and occlusion culling}
+    (Section~\ref{sec:graphics_real_time}).
+\end{itemize}
+
+\subsection{8. Testing Methods and Edge Cases}
+
+\begin{itemize}
+  \item \textbf{Validation}: compare against the brute-force scan and
+    assert equal hit primitives and equal $t$ within a tight epsilon.
+  \item \textbf{Self-intersection}: reflected and shadow rays must offset
+    their origin along the face normal to avoid re-hitting the emitter.
+  \item \textbf{Degenerate boxes}: zero-area boxes make SAH ratios
+    undefined; clamp areas and test primitives directly.
+\end{itemize}
+
+\subsection{9. References}
+
+The BVH and its traversal are standard in \cite{glassner1989} and
+\cite{hughes2014}; the SAH is analyzed in \cite{shirley2005} and the
+collision uses in \cite{ericson2004}.
+
 \section{Ray--Object Intersection}
 \label{sec:graphics_ray_intersection}
+
+\subsection{1. Overview}
+
+The inner loop of ray tracing is the \textbf{ray--object intersection}
+test: find the smallest positive parameter $t$ where a ray meets a
+primitive, and the surface normal there for shading. A single frame
+casts billions of rays, so each test must be an $O(1)$ closed form, and
+its numerical behavior --- grazing angles, near-misses,
+self-intersection --- determines image quality.
+
+\subsection{2. Definitions}
+
+\begin{definition}[Ray]\label{def:graphics_ray}
+  A \textbf{ray} is the half-line $r(t) = o + t\,d$, $t \ge 0$, with
+  origin $o$ and direction $d$ (conventionally normalized so $t$ is
+  distance). An intersection is the smallest $t \ge 0$ with $r(t)$ on the
+  primitive.
+\end{definition}
+
+\begin{definition}[Barycentric Coordinates]\label{def:graphics_barycentric}
+  Every point of the plane of a triangle with vertices $p_0, p_1, p_2$
+  is $p(u,v) = p_0 + u\,(p_1 - p_0) + v\,(p_2 - p_0)$; it lies inside the
+  triangle exactly when $u \ge 0$, $v \ge 0$, $u + v \le 1$
+  (Section~\ref{sec:math_barycentric}).
+\end{definition}
+
+\subsection{3. Theory}
+
+Each primitive has a canonical closed form. \textbf{Ray--sphere}:
+substituting $r(t)$ into $\lVert x - c \rVert^2 = \rho^2$ gives the
+quadratic $t^2 + 2bt + g = 0$ with $b = d \cdot (o - c)$ and
+$g = \lVert o - c \rVert^2 - \rho^2$; the ray hits when the discriminant
+$\Delta = b^2 - g \ge 0$, and the numerically stable root
+$t = g/(-b - \operatorname{sgn}(b)\sqrt{\Delta})$ is preferred
+\cite{hughes2014}. \textbf{Ray--box}: the \emph{slab} method treats an
+AABB as the intersection of three slabs; on each axis the ray is inside
+the interval $t \in [(\min_a - o_a)/d_a, (\max_a - o_a)/d_a]$, and the
+ray hits exactly when the three intervals overlap. \textbf{Ray--triangle}:
+the Moller--Trumbore test \cite{moller1997} solves one linear system for
+$t$ and the barycentric coordinates $(u, v)$ using scalar triple
+products, directly producing the interpolation weights used for texture
+coordinates --- the default test of every renderer and engine.
+
+\subsection{4. Pseudocode}
+
+\begin{algorithm}[htbp]
+\caption{Ray--Triangle Intersection (Moller--Trumbore)}
+\label{alg:graphics_ray_triangle}
+\begin{algorithmic}[1]
+\Require Ray $r(t) = o + t\,d$; triangle vertices $p_0, p_1, p_2$; epsilon $\varepsilon$.
+\Ensure Nearest positive hit parameter $t$, or \textsc{None}.
+\Function{RayTriangle}{$o, d, p_0, p_1, p_2$}
+  \State $e_1 \gets p_1 - p_0$; $e_2 \gets p_2 - p_0$; $s \gets o - p_0$
+  \State $r \gets d \times e_2$; $q \gets s \times e_1$; $\text{det} \gets r \cdot e_1$
+  \If{$\lvert \text{det} \rvert < \varepsilon$} \State \Return \textsc{None} \Comment{parallel to the plane} \EndIf
+  \State $f \gets 1/\text{det}$; $u \gets f\,(s \cdot r)$; $v \gets f\,(d \cdot q)$
+  \If{$u < 0$ or $v < 0$ or $u + v > 1$} \State \Return \textsc{None} \EndIf
+  \State $t \gets f\,(e_2 \cdot q)$
+  \If{$t < 0$} \State \Return \textsc{None} \EndIf
+  \State \Return $t$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{5. Parameter Selection}
+
+\begin{itemize}
+  \item \textbf{Epsilon}: hits with $t < \varepsilon$ are rejected so
+    secondary rays do not re-hit their emitter; $\varepsilon$ scales
+    with scene size \cite{hughes2014}.
+  \item \textbf{Normal orientation}: the triangle's winding fixes the
+    normal (Section~\ref{sec:mesh_orientability}); double-sided
+    triangles shade with either normal under a fixed convention.
+  \item \textbf{Precomputation}: pack triangles with their edge vectors
+    cached so $e_1, e_2$ are not recomputed per ray.
+\end{itemize}
+
+\subsection{6. Complexity}
+
+Each test is $O(1)$ with a constant of tens of floating point operations;
+box tests are cheaper than triangle tests, so acceleration structures
+test boxes first and reach triangles only for rays that pass them. A ray
+query therefore costs expected $O(\log n)$
+(Theorem~\ref{thm:graphics_bvh_cost}).
+
+\subsection{7. Usages}
+
+\begin{itemize}
+  \item \textbf{Primary rays}: one per pixel through the view plane.
+  \item \textbf{Shadow rays}: only existence of a hit matters, so
+    traversal stops at the first occluder.
+  \item \textbf{Reflection, refraction, and picking}: secondary rays
+    recurse with the same tests; pick rays select objects under the
+    cursor \cite{glassner1989}.
+\end{itemize}
+
+\subsection{8. Testing Methods and Edge Cases}
+
+\begin{itemize}
+  \item \textbf{Edge and vertex hits}: strict inequalities guarantee a
+    shared edge produces exactly one hit on closed meshes.
+  \item \textbf{Grazing angles}: near-parallel rays make det tiny; the
+    epsilon must distinguish ``miss'' from ``hit at large $t$''.
+  \item \textbf{Sphere cases}: rays inside the sphere and tangent rays
+    ($\Delta = 0$) must be handled by the root selection.
+  \item \textbf{Consistency}: render a flat box and check that no seams
+    (gaps or double hits) appear on silhouettes.
+\end{itemize}
+
+\subsection{9. References}
+
+The ray--triangle test is due to Moller and Trumbore \cite{moller1997};
+sphere and box tests follow \cite{glassner1989} and \cite{hughes2014};
+the triangle--box overlap test used in grid building and voxelization is
+due to \cite{akeninemoller2001}.
 
 \section{Hidden-Surface Problems}
 \label{sec:graphics_hidden_surface}
 
+\index{hidden surface removal}\index{hidden-surface problem}
+The \textbf{hidden-surface problem} is to render a scene so that only
+the surfaces visible from the viewpoint appear: for every pixel, the
+surface nearest the eye along the viewing ray.
+
+\begin{definition}[Visible Surface]\label{def:graphics_visible_surface}
+  Given a viewpoint $e$ and a set $\mathcal{S}$ of surfaces, a point $x$
+  of a surface $S$ is \textbf{visible} if the open segment
+  $\overline{ex}$ meets no other surface of $\mathcal{S}$. The
+  \textbf{visible surface} is the set of visible points, drawn one per
+  viewing ray.
+\end{definition}
+
+\begin{theorem}[Envelope Characterization]\label{thm:graphics_envelope}
+  Order the surfaces by distance from the viewpoint along each viewing
+  ray. The visible surface is the lower envelope of their distance
+  functions, so its combinatorial complexity is bounded by the envelope
+  complexity of Chapter~\ref{ch:envelopes}
+  (Theorem~\ref{thm:lower_envelope_segments}).
+\end{theorem}
+
+This is the point-visibility relation of Chapter~\ref{ch:visibility}
+(Definition~\ref{def:vis_mutual}) applied per pixel, and it underlies
+three classical algorithms \cite{newell1972,catmull1974,fuchs1980}:
+
+\begin{description}
+  \item[The painter's algorithm] sorts polygons by depth and draws
+    back-to-front, letting near polygons overpaint far ones; it fails on
+    cyclic overlap, where the polygons must be split
+    \cite{newell1972}.
+  \item[The z-buffer] keeps, per pixel, the depth of the nearest fragment
+    and writes a fragment only when its depth wins --- the per-pixel form
+    of the first-hit rule of Definition~\ref{def:graphics_visible_surface},
+    costing $O(1)$ per fragment and standing as the hardware-standard
+    algorithm \cite{catmull1974}.
+  \item[BSP trees] precompute a recursive plane partition
+    (Definition~\ref{def:bsp_tree}, Section~\ref{sec:bsp_trees}) so a
+    single tree walk yields a correct back-to-front order from any
+    viewpoint --- the painter's algorithm with its missing order supplied
+    \cite{fuchs1980}. Front-to-back traversal also feeds the occlusion
+    culling of Section~\ref{sec:graphics_real_time}.
+\end{description}
+
+\begin{example}[Three Cards Form a Cycle]\label{ex:graphics_cycle}
+  Three rectangles meeting pairwise along three edges admit no depth
+  order: each overlaps the next cyclically. The painter's algorithm must
+  split one rectangle; the z-buffer renders them in any order; a BSP
+  tree splits one polygon once and then gives a fixed order for every
+  viewpoint.
+\end{example}
+
+The z-buffer is image-space and costs $O(f)$ per frame for $f$ fragments
+regardless of scene combinatorics; the envelope view is object-space and
+its cost follows the combinatorial complexity of the visible surface,
+which for general polyhedra can be quadratic
+(Theorem~\ref{thm:lower_envelope_segments}). Hardware makes the
+image-space algorithm universally faster; the object-space view survives
+in the culling tests that decide \emph{whether} to rasterize at all.
+
 \section{Clipping}
 \label{sec:graphics_clipping}
+
+\index{clipping}
+\textbf{Clipping} is the geometric elimination of the parts of
+primitives outside a region --- the view frustum, a window, or a shadow
+volume. It is the discrete counterpart of hidden-surface removal:
+geometry is discarded against a fixed convex region instead of compared
+by depth.
+
+\begin{definition}[Clip Region]\label{def:graphics_clip_region}
+  A \textbf{clip region} is a convex region $C$, typically an
+  axis-aligned window $[x_{\min}, x_{\max}] \times [y_{\min}, y_{\max}]$
+  or the intersection of the six frustum half-spaces in $\mathbb{R}^3$.
+  A primitive is clipped to $P \cap C$.
+\end{definition}
+
+Because a convex set is the intersection of half-spaces
+(Section~\ref{sec:math_half_spaces}), clipping against it reduces to
+clipping against half-planes in turn. For a segment
+$p(t) = p_0 + t\,(p_1 - p_0)$, the half-plane test yields a parameter
+interval, and intersecting the intervals over all half-planes gives the
+clipped segment or the empty set --- the Liang--Barsky algorithm.
+
+\begin{algorithm}[htbp]
+\caption{Liang--Barsky Line Clipping}
+\label{alg:graphics_liang_barsky}
+\begin{algorithmic}[1]
+\Require Segment $p_0 p_1$; clip region given by half-planes $h_a(x) \ge 0$.
+\Ensure The clipped sub-segment, or \textsc{None}.
+\Function{LiangBarsky}{$p_0, p_1$}
+  \State $d \gets p_1 - p_0$; $t_{\min} \gets 0$; $t_{\max} \gets 1$
+  \For{each half-plane $h_a$}
+    \State $n_a \gets$ inward normal; $u_a \gets -h_a(p_0)/(n_a \cdot d)$
+    \If{$n_a \cdot d > 0$} \State $t_{\min} \gets \max(t_{\min}, u_a)$
+    \Else \State $t_{\max} \gets \min(t_{\max}, u_a)$ \EndIf
+    \If{$t_{\min} > t_{\max}$} \State \Return \textsc{None} \EndIf
+  \EndFor
+  \State \Return $p_0 + t_{\min} d$ to $p_0 + t_{\max} d$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\index{Sutherland--Hodgman}
+For polygons the standard is \textbf{Sutherland--Hodgman}
+(Section~\ref{sec:polygon_clipping},
+Definition~\ref{def:sutherland_hodgman}), which clips against one
+half-plane at a time, walking the boundary and emitting vertices as it
+crosses the plane; correctness depends on consistent vertex orientation,
+as in all polygon operations (Section~\ref{sec:polygon_boolean}).
+The slab method of Section~\ref{sec:graphics_ray_intersection} is the
+ray-clipping form of the same idea, and the general half-space
+formulation handles arbitrary convex clip volumes \cite{foley1995}.
+Clipping appears at every stage --- frustum clipping, guard bands,
+scissor tests, shadow volumes --- and its robustness rests on the
+orientation predicates of Chapter~\ref{ch:geometric_predicates}
+(Section~\ref{sec:orientation_predicate}).
 
 \section{Mesh Processing}
 \label{sec:graphics_mesh_processing}
 
+\subsection{1. Overview}
+
+Rendered meshes must adapt to distance: a character has millions of
+triangles in close-up and hundreds at distance. \textbf{Mesh
+processing}\index{mesh processing} for graphics is dominated by
+\textbf{simplification} (decimation, LOD generation), which replaces a
+mesh with a coarser one whose silhouette and shading differ
+imperceptibly. The standard method is the \textbf{quadric error metric}
+of Garland and Heckbert \cite{garland1997}, developed fully in
+Chapter~\ref{ch:mesh_analysis} (Section~\ref{sec:mesh_decimation_qem},
+Definition~\ref{def:quadric_error_metric}).
+
+\subsection{2. Definitions}
+
+\begin{definition}[Edge Collapse]\label{def:graphics_edge_collapse}
+  An \textbf{edge collapse} merges the endpoints $(u, v)$ of an edge
+  into one vertex $\bar{v}$, removing the edge and its two incident
+  faces (Definition~\ref{def:edge_collapse} of
+  Chapter~\ref{ch:mesh_analysis}); a sequence of collapses reaches any
+  desired coarser size, provided each preserves the manifold link
+  condition (Definition~\ref{def:link_condition}).
+\end{definition}
+
+\begin{definition}[Quadric Error Metric]\label{def:graphics_qem}
+  The \textbf{quadric error metric} assigns each vertex $v$ a $4 \times
+  4$ matrix $Q_v$ encoding the sum of squared distances from $v$ to its
+  incident face planes: for $\bar{v}_h = (\bar{v}_x, \bar{v}_y,
+  \bar{v}_z, 1)^\top$,
+  \[
+  \Delta(\bar{v}) = \bar{v}_h^\top Q_v \bar{v}_h .
+  \]
+  A candidate collapse has quadric $Q = Q_u + Q_v$ and cost
+  $\Delta(\bar{v})$.
+\end{definition}
+
+\subsection{3. Theory}
+
+The key insight is that squared distance to a plane is a quadratic form,
+so the error accumulated over many collapses is summarized by one
+matrix and never recomputed from the original mesh.
+
+\begin{theorem}[Optimal Collapse Position]\label{thm:graphics_qem_placement}
+  Writing $Q = \left[\begin{smallmatrix} A & b \\ b^\top & c \end{smallmatrix}\right]$
+  with $\bar{v}_h = (\bar{v}, 1)$, the minimizer of $\Delta(\bar{v})$
+  solves the normal equations $A \bar{v} = -b$ of the least-squares fit
+  of $\bar{v}$ to the surrounding planes; when $A$ is singular, the best
+  point constrained to the edge is chosen.
+\end{theorem}
+
+\begin{proof}
+  Expanding, $\Delta(\bar{v}) = \bar{v}^\top A \bar{v} + 2 b^\top
+  \bar{v} + c$, a convex quadratic because $A$ is positive semidefinite
+  (a sum of rank-one outer products of plane vectors). Setting the
+  gradient to zero gives $A \bar{v} = -b$, exactly the least-squares
+  fitting problem of \cite{gander1994}. If $A$ is singular the minimizer
+  is not unique, so $\bar{v}$ is constrained to the edge $(u, v)$ and
+  the minimum-error point is selected.
+\end{proof}
+
+Each collapse is greedy on the current quadric, giving high-quality
+approximation per budget; boundary-preserving variants add a boundary
+penalty quadric (Section~\ref{sec:mesh_decimation_qem}) so open meshes
+do not shrink inward.
+
+\subsection{4. Pseudocode}
+
+The algorithm is the heap-driven loop of
+Algorithm~\ref{alg:mesh_decimation_qem} in
+Chapter~\ref{ch:mesh_analysis}:
+\begin{enumerate}
+  \item compute each face's fundamental quadric $K_p = p p^\top$ and
+    sum into per-vertex quadrics (Definition~\ref{def:quadric_error_metric});
+  \item for each edge evaluate $\Delta(\bar{v})$ at the optimal position
+    and insert it into a min-heap;
+  \item repeatedly pop the cheapest valid edge, collapse it, update the
+    affected vertex quadrics, and re-insert neighboring edges with lazy
+    deletion of stale heap entries.
+\end{enumerate}
+
+\subsection{5. Parameter Selection}
+
+\begin{itemize}
+  \item \textbf{Target size}: a face count or a screen-space error
+    budget; the budget form bounds the silhouette error automatically.
+  \item \textbf{Boundary weight}: the boundary penalty is weighted at
+    about $10^3$ so boundary vertices move along the boundary.
+  \item \textbf{Normalization}: scale per-face quadrics by face area on
+    nonuniform meshes.
+  \item \textbf{Link condition}: collapses that would create
+    non-manifold edges are rejected
+    (Definition~\ref{def:link_condition},
+    Theorem~\ref{thm:manifold_preservation}).
+\end{itemize}
+
+\subsection{6. Complexity}
+
+With a heap, each edge is processed a constant number of times, giving
+$O(n \log n)$ total for $n$ vertices plus faces
+(Section~\ref{sec:mesh_decimation_qem}); each collapse updates $O(1)$
+neighbor quadrics and lazy deletion keeps the amortized cost $O(\log n)$
+per operation.
+
+\subsection{7. Usages}
+
+\begin{itemize}
+  \item \textbf{Level of detail}: each frame selects the LOD whose error
+    is below a screen-space threshold (Section~\ref{sec:graphics_real_time}).
+  \item \textbf{Collision and occlusion proxies}: the coarsest LOD
+    feeds the narrow-phase tests of Chapter~\ref{ch:convex_intersection}
+    and cheap depth-buffer occlusion queries.
+  \item \textbf{Transmission}: downloadable content ships several LODs.
+\end{itemize}
+
+\subsection{8. Testing Methods and Edge Cases}
+
+\begin{itemize}
+  \item \textbf{Visual validation}: render each LOD with a color error
+    map over the original and check the Hausdorff-style error
+    (Chapter~\ref{ch:distance_paths},
+    Definition~\ref{def:hausdorff}) against the budget.
+  \item \textbf{Topology}: assert the Euler characteristic and genus are
+    preserved on closed meshes and no boundary edge appears on open
+    meshes (Section~\ref{sec:euler_characteristic}).
+  \item \textbf{Degenerate collapses}: coplanar fans give singular
+    $A$; the singular branch of
+    Theorem~\ref{thm:graphics_qem_placement} must pick the minimum-error
+    endpoint.
+  \item \textbf{Reference check}: compare against the sample trace
+    \ref{ex:qem_simple} of Chapter~\ref{ch:mesh_analysis}.
+\end{itemize}
+
+\subsection{9. References}
+
+The method is due to Garland and Heckbert \cite{garland1997}; the
+least-squares placement and its conditioning follow \cite{gander1994};
+boundary preservation and the link condition are standard material of
+\cite{hughes2014} and \cite{ericson2004}.
+
 \section{Collision Detection}
 \label{sec:graphics_collision}
+
+\index{collision detection}
+Interactive graphics and simulation are driven by \textbf{collision
+detection}: the query that determines whether, when, and where two
+objects come into contact. It is the geometry problem this book treats
+most directly.
+
+\begin{definition}[Collision Query]\label{def:graphics_collision_query}
+  A \textbf{collision query} between two objects $A$ and $B$ asks
+  whether $A \cap B \neq \emptyset$; the \textbf{continuous} variant
+  asks for the first contact time during a motion, the time of impact
+  (Definition~\ref{def:convexint_toi}).
+\end{definition}
+
+Collision detection is a pipeline of geometric filters of increasing
+accuracy and cost:
+\begin{enumerate}
+  \item \textbf{Broad phase}: the spatial structures of
+    Section~\ref{sec:graphics_acceleration} and the BVHs of
+    Section~\ref{sec:graphics_bvh} return candidate pairs, replacing the
+    $O(n^2)$ baseline with the range and neighbor queries of
+    Chapters~\ref{ch:range_searching} and \ref{ch:proximity}.
+  \item \textbf{Mid phase}: enclosing-volume tests
+    (Chapter~\ref{ch:enclosure_convex_distance}) reject most pairs in a
+    few operations.
+  \item \textbf{Narrow phase}: the \textbf{separating axis theorem}
+    (Chapter~\ref{ch:convex_intersection},
+    Theorem~\ref{thm:convexint_sat}, Section~\ref{sec:convexint_sat})
+    tests the finitely many candidate axes of convex pairs, and the
+    \textbf{GJK} algorithm (Algorithm~\ref{alg:convexint_gjk},
+    Section~\ref{sec:convexint_gjk}) iterates a simplex of the Minkowski
+    difference (Definition~\ref{def:convexint_simplex}) toward the
+    closest points.
+\end{enumerate}
+
+\begin{theorem}[Convex Narrow Phase]\label{thm:graphics_narrow_phase}
+  For convex polyhedra with $n$ and $m$ vertices, the separating axis
+  test runs in $O(n + m)$ per pair, and GJK converges in a constant
+  number of support-function evaluations in practice
+  (Section~\ref{sec:convexint_support_functions}), terminating because
+  the distance to the simplex decreases monotonically
+  (Theorem~\ref{thm:convexint_gjk_term}).
+\end{theorem}
+
+Robustness rests on the support functions and orientation predicates
+being exact; the filters of Section~\ref{sec:robust_predicates} are
+applied directly to the GJK loop, as in the planning queries of
+Chapter~\ref{ch:applications_robotics}. Non-convex objects are handled
+by convex decomposition (Section~\ref{sec:convex_decomposition}),
+continuous simulation by the time-of-impact machinery of
+Section~\ref{sec:convexint_continuous}, and deformable objects by
+per-frame BVH refit (Section~\ref{sec:graphics_bvh}). The engineering
+of all three phases is catalogued by \cite{ericson2004} and
+\cite{vandenbergen2004}; the algorithms themselves are the subject of
+Chapter~\ref{ch:convex_intersection}.
 
 \section{Real-Time Geometry}
 \label{sec:graphics_real_time}
 
+\index{real-time rendering}\index{culling}\index{level of detail}
+Real-time graphics must render 50--120 frames per second, leaving a few
+milliseconds per frame. The discipline that makes this possible is
+geometric: spend the budget only on geometry that is \emph{visible} and
+at the \emph{right level of detail}.
+
+\textbf{Culling} \index{culling} is the family of tests that reject,
+before rasterization, objects that cannot affect the image.
+
+\begin{definition}[Backface Culling]\label{def:graphics_backface}
+  A triangle with outward normal $n$ and view direction $v$ toward the
+  eye is \textbf{back-facing} when $n \cdot v \ge 0$. Closed meshes
+  reveal only their front faces, so back-facing triangles are discarded
+  --- an $O(1)$ dot product per triangle that halves the load on
+  average.
+\end{definition}
+
+\begin{itemize}
+  \item \textbf{Frustum culling}: the view frustum is the intersection
+    of six half-spaces (Section~\ref{sec:math_half_spaces}); an object
+    whose bounding box fails the plane test (the clipping test of
+    Section~\ref{sec:graphics_clipping} reversed) cannot be seen. Node
+    boxes make the test $O(\log n)$ over a scene.
+  \item \textbf{Occlusion culling}: objects hidden behind others are
+    rejected by hardware occlusion queries that rasterize only bounding
+    boxes and read back visible fragments, or by scene visibility
+    structures. Portals bound what a cell's doorways reveal from
+    neighboring cells (Section~\ref{sec:visibility_polygons}), pruning
+    entire rooms --- the cell-adjacency view of
+    Chapter~\ref{ch:visibility}.
+  \item \textbf{Backface and small-object culling}: the dot product of
+    Definition~\ref{def:graphics_backface} and the projected-size test
+    reject triangles occupying less than a pixel.
+\end{itemize}
+
+\textbf{Level of detail} \index{level of detail} is the opposite
+discipline: choose, per object, the mesh whose error is just below the
+visual threshold at its screen size. LOD lists come from the decimation
+of Section~\ref{sec:graphics_mesh_processing} and are selected by a
+distance or projected-size test per frame; geomorphing
+(Chapter~\ref{ch:surface_modeling}) hides popping. The same threshold
+logic drives runtime tessellation of parametric surfaces
+(Chapter~\ref{ch:curves_surfaces}). \textbf{Mipmapping} and
+\textbf{deferred rendering} close the loop: the former precomputes
+downsampled textures with the sampling theory of
+Chapter~\ref{ch:sampling}, the latter writes geometry attributes into a
+G-buffer while the z-buffer of Section~\ref{sec:graphics_hidden_surface}
+runs, so shading touches only the visible set. Reference treatments are
+\cite{akenine2002,hughes2014}; the culling queries are catalogued in
+\cite{ericson2004}.
+
 \section{GPU-Based Geometric Computation}
 \label{sec:graphics_gpu}
+
+\index{graphics processing unit}\index{GPU computing}
+The GPU is a massively parallel rasterizer with a hardware z-buffer
+(Section~\ref{sec:graphics_hidden_surface}). Because rasterization is
+exactly the evaluation of linear interpolation across triangles, the GPU
+has become a geometric coprocessor that \emph{computes} geometric
+quantities by rendering them.
+
+The canonical example is the GPU Voronoi diagram of Hoff et al.\
+\cite{hoff1999}. For each site, the distance function $x \mapsto
+\operatorname{dist}(x, \text{site})$ is a cone (point sites) or a swept
+cone (segment, polygon, polyhedron sites), and the Voronoi diagram is
+the lower envelope of these distance functions: a pixel belongs to the
+site whose distance mesh is on top. Rendering the distance meshes into
+the depth buffer, with the site ID written into the color buffer wherever
+its depth wins, yields the discrete generalized Voronoi diagram of the
+scene in a single pass; the depth buffer holds the nearest-site distance
+and the diagram of Chapter~\ref{ch:voronoi_diagrams} is recovered up to
+frame-buffer resolution \cite{hoff1999}.
+
+The same ``geometry by rendering'' principle underlies a family of
+techniques:
+\begin{itemize}
+  \item \textbf{Discrete distance fields}: the z-buffer's nearest-site
+    distance gives the signed distance field used for collision
+    (Definition~\ref{def:sdf}, Chapter~\ref{ch:distance_paths}) and for
+    the voxel structures of Chapter~\ref{ch:voxel_geometry}.
+  \item \textbf{Voxelization and marching cubes}: rasterizing bounding
+    boxes of tetrahedra and reading back coverage gives voxel grids
+    (Section~\ref{sec:mesh_voxelization}); surfaces are then extracted by
+    marching cubes (Definition~\ref{def:marching_cubes}).
+  \item \textbf{Point rendering and reconstruction}: the alpha-shape and
+    splatting pipelines of Chapter~\ref{ch:surface_modeling}
+    (Section~\ref{sec:alpha_shapes}) run as fragment programs over point
+    clouds.
+  \item \textbf{Blue-noise sampling}: the Poisson-disk patterns of
+    Section~\ref{sec:poisson_disk_sampling}
+    (Algorithm~\ref{alg:poisson_disk_sampling}) are generated in shaders,
+    giving the low-discrepancy integration of Chapter~\ref{ch:sampling}.
+  \item \textbf{Parallel queries}: BVH traversal
+    (Section~\ref{sec:graphics_bvh}) and collision broad phases run as
+    per-ray shader kernels.
+\end{itemize}
+
+The limits are instructive: rasterization-based computation is bounded by
+resolution, not combinatorial complexity, so it is the discrete,
+image-space counterpart of the exact algorithms of Chapters
+\ref{ch:envelopes} and \ref{ch:polygon_ops}. Where an exact structure is
+required those algorithms remain irreplaceable; where a bounded-error
+discrete answer suffices, the GPU computes it in a fraction of the time
+\cite{hoff1999,hughes2014}.
+
+\index{Voronoi diagram!GPU}
 
 \section{Case Study: Geometry Pipeline}
 \label{sec:graphics_case_study}
 
+\index{rendering pipeline}
+A single frame of a production renderer exercises every structure of
+this chapter. Consider one frame of a first-person engine rendering a
+city model of several million triangles, and follow the geometry.
+
+\textbf{Modeling and preparation.} The city is stored as a boundary
+representation with a half-edge structure (Section~\ref{sec:graphics_modeling},
+Chapter~\ref{ch:half_edge}). At load time the mesh passes the manifold
+and Euler checks of Chapter~\ref{ch:mesh_analysis}, is verified with the
+orientation predicates of Chapter~\ref{ch:geometric_predicates}, and is
+simplified offline into an LOD pyramid by the quadric decimation of
+Section~\ref{sec:graphics_mesh_processing}. Convex chunks for physics
+are separated by convex decomposition (Chapter~\ref{ch:polygon_ops}),
+and each chunk is wrapped by a BVH (Section~\ref{sec:graphics_bvh}).
+
+\textbf{Per-frame visibility.} Each object is tested against the six
+frustum planes (Section~\ref{sec:graphics_real_time}), pruned by BVH
+boxes, and backface culled (Definition~\ref{def:graphics_backface}).
+Rooms test their portals against the frustum
+(Section~\ref{sec:visibility_polygons}); occluded rooms submit only
+bounding boxes to occlusion queries and are skipped when fully covered.
+
+\textbf{Rasterization and depth.} The rasterizer scan-converts each
+triangle with guard-band clipping (Section~\ref{sec:graphics_clipping});
+every fragment's depth is compared in the z-buffer
+(Section~\ref{sec:graphics_hidden_surface}) --- the first-hit rule of
+Definition~\ref{def:graphics_visible_surface}. Shadow maps reuse the
+z-buffer from the light's viewpoint.
+
+\textbf{Simulation.} Between frames, physics runs BVH broad-phase pair
+queries (Section~\ref{sec:graphics_collision}) and GJK narrow-phase
+tests (Chapter~\ref{ch:convex_intersection},
+Section~\ref{sec:convexint_gjk}), using the continuous time-of-impact
+query of Section~\ref{sec:convexint_continuous} to prevent tunneling;
+picking and light rays traverse the same BVH that culling used.
+
+\textbf{The pipeline as a geometry engine.} Every stage is a problem
+solved by this book: half-edge topology (\ref{ch:half_edge}),
+triangulation (\ref{ch:triangulations},
+\ref{ch:delaunay_triangulations}), spatial structures
+(\ref{ch:spatial_structures}, \ref{ch:range_searching}), convex
+intersection (\ref{ch:convex_intersection}), envelopes
+(\ref{ch:envelopes}), and visibility (\ref{ch:visibility}). The
+engineering work of this chapter is choosing the right structure from
+those chapters and the right constants
+(Sections~\ref{sec:graphics_acceleration} and \ref{sec:graphics_bvh}).
+
 \section{Project}
 \label{sec:graphics_project}
+
+Build a small renderer that exercises the geometric core of this chapter
+end to end, then measure where its time goes and improve the bottleneck.
+\begin{enumerate}
+  \item \textbf{Scene}: build a closed triangle mesh with $n \approx
+    10^5$ triangles, verify it is manifold with the Euler characteristic
+    test (Chapter~\ref{ch:mesh_analysis},
+    Section~\ref{sec:manifold_verification}), and compute its AABB.
+  \item \textbf{Acceleration}: implement a uniform grid
+    (Algorithm~\ref{alg:graphics_grid_traverse}) and a BVH
+    (Algorithm~\ref{alg:graphics_bvh_traverse}), validating both against
+    the brute-force $O(n)$ scan on random rays.
+  \item \textbf{Intersection}: implement the ray--triangle test of
+    Algorithm~\ref{alg:graphics_ray_triangle} and the slab box test, and
+    verify shared edges are hit exactly once on a closed box model.
+  \item \textbf{Rasterization}: implement a z-buffer rasterizer with
+    clipping (Algorithm~\ref{alg:graphics_liang_barsky}) and backface
+    culling (Definition~\ref{def:graphics_backface}); render the model
+    from several viewpoints.
+  \item \textbf{LOD}: decimate with the quadric error metric
+    (Section~\ref{sec:graphics_mesh_processing}) to $1\%$, $10\%$, and
+    $50\%$ of the faces and measure silhouette error per LOD.
+  \item \textbf{Measurement}: instrument each stage, render one frame at
+    $10^3$, $10^4$, and $10^5$ triangles, and report the scaling of
+    traversal, intersection, and rasterization against the analysis of
+    Sections~\ref{sec:graphics_acceleration} and \ref{sec:graphics_bvh}.
+  \item \textbf{Improvement}: replace the weakest stage (grid vs.\ BVH,
+    recursion vs.\ stack, median vs.\ SAH) and quantify the change in
+    rays per second.
+  \item \textbf{Report}: state the algorithm and parameters for each
+    stage, present the scaling measurements, and explain any deviation
+    from the expected complexities.
+\end{enumerate}

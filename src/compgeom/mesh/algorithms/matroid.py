@@ -102,8 +102,9 @@ class GraphicMatroid(Matroid):
             u, v = self.edges[ei]
             union(u, v)
 
-        components = len(set(find(i) for i in range(self.num_vertices) if any(i in self.edges[ei] for ei in edge_set)))
-
+        # Isolated vertices are separate components too, so rank is the
+        # number of vertices minus components of the full vertex set.
+        components = len({find(i) for i in range(self.num_vertices)})
         rank = self.num_vertices - components
         self._rank_cache[key] = rank
         return rank
@@ -159,6 +160,7 @@ class GraphicMatroid(Matroid):
                     if next_v not in visited:
                         new_path = current_path | {ei}
                         if dfs(next_v, target, new_path):
+                            path_edges.update(new_path)
                             return True
             return False
 
@@ -170,7 +172,7 @@ class GraphicMatroid(Matroid):
         """Generate all bases (spanning forests with |V|-1 edges)."""
         from itertools import combinations
 
-        target_rank = self.num_vertices - 1
+        target_rank = self.rank(set(range(len(self.edges))))
         bases = []
 
         for k in range(target_rank, len(self.edges) + 1):
@@ -191,13 +193,13 @@ class GraphicMatroid(Matroid):
         circuits = []
         n = self.num_vertices
 
-        for combo in combinations(range(len(self.edges)), n):
-            edge_set = set(combo)
-            if self.is_dependent(edge_set):
-                for ei in edge_set:
-                    circuit = self.find_circuit(edge_set - {ei}, ei)
-                    if circuit and circuit not in circuits:
-                        circuits.append(circuit)
+        for size in range(1, len(self.edges) + 1):
+            for combo in combinations(range(len(self.edges)), size):
+                edge_set = set(combo)
+                if self.is_dependent(edge_set) and all(
+                    self.is_independent(edge_set - {ei}) for ei in edge_set
+                ):
+                    circuits.append(edge_set)
 
         return circuits
 
@@ -250,12 +252,53 @@ class TransversalMatroid(Matroid):
 
 def matroid_union(matroid1: Matroid, matroid2: Matroid) -> Matroid:
     """Compute union of two matroids."""
-    raise NotImplementedError
+    if matroid1.E != matroid2.E:
+        raise ValueError("matroids must have the same ground set")
+    return _SetSystemMatroid(matroid1.E, lambda subset: any(
+        matroid1.is_independent(a) and matroid2.is_independent(subset - a)
+        for size in range(len(subset) + 1)
+        for a in _subsets(subset, size)
+    ))
 
 
 def matroid_intersection(matroid1: Matroid, matroid2: Matroid) -> Matroid:
     """Compute intersection of two matroids."""
-    raise NotImplementedError
+    if matroid1.E != matroid2.E:
+        raise ValueError("matroids must have the same ground set")
+    return _SetSystemMatroid(matroid1.E, lambda subset:
+        matroid1.is_independent(subset) and matroid2.is_independent(subset))
+
+
+def _subsets(elements: Set, size: int):
+    from itertools import combinations
+    return (set(value) for value in combinations(elements, size))
+
+
+class _SetSystemMatroid(Matroid):
+    """Finite matroid represented by an independence oracle."""
+    def __init__(self, ground_set: Set, predicate):
+        super().__init__(set(ground_set))
+        self._predicate = predicate
+
+    def is_independent(self, subset: Set) -> bool:
+        return set(subset) <= self.E and bool(self._predicate(set(subset)))
+
+    def rank(self, subset: Set) -> int:
+        subset = set(subset) & self.E
+        return max((len(candidate) for size in range(len(subset) + 1)
+                    for candidate in _subsets(subset, size)
+                    if self.is_independent(candidate)), default=0)
+
+    def bases(self) -> List[Set]:
+        rank = self.rank(self.E)
+        return [candidate for size in [rank] for candidate in _subsets(self.E, size)
+                if self.is_independent(candidate)]
+
+    def circuits(self) -> List[Set]:
+        return [candidate for size in range(1, len(self.E) + 1)
+                for candidate in _subsets(self.E, size)
+                if not self.is_independent(candidate)
+                and all(self.is_independent(candidate - {element}) for element in candidate)]
 
 
 class MeshGraphicMatroid(GraphicMatroid):
@@ -267,13 +310,15 @@ class MeshGraphicMatroid(GraphicMatroid):
 
     def __init__(self, mesh) -> None:
         edges: List[tuple] = []
+        seen_edges: Set[tuple[int, int]] = set()
 
         for face in mesh.faces:
             v_indices = face.v_indices
             for i in range(3):
                 u, v = v_indices[i], v_indices[(i + 1) % 3]
                 edge = tuple(sorted((u, v)))
-                if edge not in [e[1] for e in edges]:
+                if edge not in seen_edges:
+                    seen_edges.add(edge)
                     edges.append((len(mesh.nodes), edge[0], edge[1]))
 
         num_v = len(mesh.nodes)
@@ -284,10 +329,11 @@ class MeshGraphicMatroid(GraphicMatroid):
     def find_cut_edges(self) -> Set[int]:
         """Find edges whose removal disconnects the mesh."""
         cut_edges = set()
+        full_rank = self.rank(set(range(len(self.edges))))
 
         for ei in range(len(self.edges)):
             test_set = set(range(len(self.edges))) - {ei}
-            if self.rank(test_set) < self.num_vertices - 1:
+            if self.rank(test_set) < full_rank:
                 cut_edges.add(ei)
 
         return cut_edges

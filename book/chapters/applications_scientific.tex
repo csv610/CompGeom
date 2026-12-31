@@ -1,40 +1,915 @@
 \chapter{Computational Geometry for Scientific Computing}
 \label{ch:applications_scientific}
 
-% Stub: outline only; content to be written.
-
 \section{Geometry in Numerical Simulation}
 \label{sec:scientific_simulation}
+
+Scientific computing replaces a continuous physical model by a finite,
+computable representation, and almost every such replacement is a geometric
+one. Field problems (elasticity, heat conduction, fluid flow) are posed on a
+\textbf{domain} that must be discretized into cells on which partial
+differential equations (PDEs) are solved. Particle problems (molecular
+dynamics, plasma physics, gravitation) are posed on point sets whose pairwise
+interactions must be enumerated or approximated. Imaging problems invert
+samples of a physical field into geometric models. All three read the same
+alphabet of primitives developed throughout this book: points, segments,
+polygons, triangulations, convex cells, Voronoi diagrams, and proximity
+structures \cite{deberg2008,berg2008}.
+
+\index{scientific computing}\index{finite element method}
+
+Three recurring roles for geometry appear in scientific software:
+\begin{itemize}
+  \item \textbf{Discretization}: the domain is approximated by a mesh of
+    cells; the mesh shape controls the accuracy, stability, and conditioning
+    of the numerical method (Sections~\ref{sec:scientific_mesh_generation}--\ref{sec:scientific_adaptive}).
+  \item \textbf{Proximity}: particles interact only through space, so the
+    data structures of Chapters~\ref{ch:proximity}, \ref{ch:spatial_structures},
+    and \ref{ch:voronoi_diagrams} turn the quadratic cost of pair
+    enumeration into near-linear cost
+    (Sections~\ref{sec:scientific_particles}--\ref{sec:scientific_decomposition}).
+  \item \textbf{Reconstruction}: measurements become geometry --- level sets
+    become surfaces, point clouds become solids, landmarks become shape
+    descriptors (Section~\ref{sec:scientific_large_scale}).
+\end{itemize}
+
+The theme of this chapter is that geometry is the carrier of the
+approximation. A mesh with a bad cell shape destroys the convergence of a
+finite-element solve, and a naive pairwise force loop makes an N-body
+simulation quadratically expensive, no matter how good the solver and
+integrator are \cite{thompson1999,frey2000,okabe2000,ericson2004}.
 
 \section{Mesh Generation}
 \label{sec:scientific_mesh_generation}
 
+The gateway geometry problem of field simulation is \textbf{mesh
+generation}\index{mesh generation}: turning a description of the domain
+into a valid, well-shaped mesh. Chapter~\ref{ch:mesh_generation} develops
+the workhorse families, and scientific computing uses them almost
+unchanged.
+
+\textbf{Delaunay refinement} (Section~\ref{sec:meshgen_refinement}) builds
+the mesh as a constrained Delaunay triangulation
+(Section~\ref{sec:meshgen_constrained}) of the domain boundary and
+repeatedly inserts circumcenters of skinny cells until every cell satisfies
+a quality bound and a size field (Section~\ref{sec:meshgen_adaptive}). Its
+guarantees are why it dominates: Ruppert's algorithm \cite{ruppert1995}
+terminates with all angles above a fixed bound ($20.7^\circ$ for the
+standard parameter, $30^\circ$ for the smallest-angle variant;
+Section~\ref{sec:meshgen_ruppert}), and the output size is controlled by the
+size field. Chew's worst-first variant (Section~\ref{sec:meshgen_chew}) is
+the priority-queue template behind the implementation. Because the bounds
+are provable, a solver can rely on the mesh rather than repair it, exactly
+what an industrial pipeline demands \cite{shewchuk2002,chew1989,ruppert1995}.
+
+\textbf{Advancing-front methods} (Section~\ref{sec:meshgen_advancing_front})
+grow cells inward from the boundary and are favored where the boundary
+controls the resolution: anisotropic boundary layers in computational fluid
+dynamics, conforming meshes around slender features. Their guarantees are
+weaker than the Delaunay bound, and practice combines both --- an advancing
+front generates the boundary layer and a Delaunay pass cleans up the
+interior, as in Gmsh's pipeline \cite{geuzaine2009}. The physically
+motivated distmesh method \cite{persson2004} relaxes an initial mesh under
+forces derived from a size field and is a robust alternative at moderate
+scale.
+
+Mesh analysis (Chapter~\ref{ch:mesh_analysis}) closes the loop: the
+generated mesh is checked for manifoldness, boundary reproduction, and
+orientation, and the quality measures of Section~\ref{sec:meshgen_quality}
+(minimum angle, aspect ratio, radius--edge ratio) are histogrammed against
+the promised bounds. The same histogram feeds the finite-element error
+analysis of the next section \cite{frey2000,thompson1999}.
+
+\index{Delaunay refinement}\index{advancing-front method}\index{size field}
+
 \section{Finite-Element Geometry}
 \label{sec:scientific_fem}
+
+The \textbf{finite-element method} (FEM)\index{finite element method}
+approximates the solution of a boundary value problem by a function that is
+piecewise polynomial on a mesh of the domain. For a second-order elliptic
+PDE in variational (weak) form,
+\[
+\text{find } u \in V \text{ such that } a(u,v) = \ell(v)
+\quad \text{for all } v \in V,
+\]
+the Galerkin method restricts the trial and test spaces to a finite
+subspace $V_h$ of piecewise-linear functions on a triangulation, and the
+approximation $u_h$ solves the same equation in $V_h$, reducing to a sparse
+linear system $K u_h = f$ with $K$ the \textbf{stiffness matrix}. The space
+$V_h$ exists precisely because the mesh is a valid simplicial complex
+(Definition~\ref{def:meshgen_simplicial_complex} in
+Chapter~\ref{ch:mesh_generation}): continuous piecewise-linear functions on
+a triangular mesh are the functions with arbitrary vertex values whose
+restriction to each triangle is affine, a definition consistent exactly when
+the cells meet only in shared faces. A mesh with hanging nodes or cracked
+edges is not merely ugly; it invalidates the continuity argument that
+defines $V_h \subset V$ \cite{zienkiewicz2005,strang2007}.
+
+The shape of the cells enters the analysis through two channels, and both
+justify the quality obsession of the mesh-generation chapter.
+
+\begin{definition}[Interpolation Error]\label{def:scientific_interpolation_error}
+Given a function $u$ on a triangle $T$ and the linear interpolant $I_h u$
+at the vertices of $T$, the \textbf{interpolation error} is
+$\|u - I_h u\|$ in a suitable norm. It is the part of the finite-element
+error caused purely by the geometry of $T$ and the regularity of $u$.
+\end{definition}
+
+\begin{theorem}[Interpolation Error on a Triangle]
+\label{thm:scientific_interpolation_error}
+Let $T$ have diameter $h_T$ and smallest angle $\theta_T$. For
+$u \in H^2(T)$,
+\[
+\|u - I_h u\|_{L^2(T)} \;\le\; \frac{C\, h_T^2}{\sin\theta_T} \, |u|_{H^2(T)},
+\qquad
+\|\nabla u - \nabla I_h u\|_{L^2(T)} \;\le\; \frac{C\, h_T}{\sin\theta_T} \, |u|_{H^2(T)},
+\]
+where $C$ is an absolute constant and $|u|_{H^2}$ is the $H^2$ seminorm.
+\end{theorem}
+
+The factor $1/\sin\theta_T$ is the exact sense in which a skinny triangle is
+poisonous: for a fixed mesh size, a triangle with a $1^\circ$ angle inflates
+the interpolation error by a factor of about $57$ compared with an
+equilateral one. Delaunay refinement's minimum-angle guarantee
+(Section~\ref{sec:meshgen_refinement}) keeps this factor bounded, which is
+why the $30^\circ$ bound of the mesh-generation chapter is a quantitative
+statement about numerical accuracy \cite{shewchuk2002}.
+
+The second channel is \textbf{stability}. The condition number of the
+assembled stiffness matrix controls how many accurate digits survive the
+linear solve, and it too is a function of the cell shapes.
+
+\begin{theorem}[Conditioning of the Stiffness Matrix]
+\label{thm:scientific_conditioning}
+For the piecewise-linear discretization of a second-order elliptic operator
+on a shape-regular mesh of size $h$, the stiffness matrix satisfies
+$\kappa(K) = \Theta(h^{-2})$, so on a quasi-uniform triangular mesh with
+$n$ vertices, $\kappa(K) = \Theta(n)$. The element-wise constant grows with
+the aspect ratio of the cells.
+\end{theorem}
+
+The asymptotic $\Theta(h^{-2})$ growth is unavoidable, but the constants are
+geometric. In three dimensions the situation is more delicate: a
+\textbf{sliver} --- a tetrahedron whose vertices are nearly coplanar ---
+passes the two-dimensional angle tests yet still produces enormous entries
+in the stiffness matrix. Sliver exudation (Section~\ref{sec:meshgen_optimization})
+and the mesh-analysis verification of Chapter~\ref{ch:mesh_analysis} police
+this failure mode \cite{si2015,shewchuk2002}.
+
+\begin{example}
+Consider Poisson's equation on the unit square. A uniform $n \times n$
+triangular mesh with equilateral-like triangles delivers $O(h^2)$ accuracy
+with a condition number $\Theta(n)$. The same number of cells arranged as
+one extremely flattened diagonal strip delivers $O(h^2/\sin\theta)$
+accuracy --- effectively none --- with the same storage.
+\end{example}
+
+\index{interpolation error}\index{condition number}\index{sliver}
 
 \section{Domain Discretization}
 \label{sec:scientific_discretization}
 
+Before a mesh can exist, the domain itself must be represented
+computationally \cite{thompson1999,frey2000}. The principal representations
+are:
+\begin{itemize}
+  \item \textbf{Boundary representation}: the domain is a polygon or
+    polyhedron described by its boundary faces, possibly with holes,
+    material interfaces, and curved edges inherited from a CAD model
+    (Chapter~\ref{ch:curves_surfaces}); this is the natural input to
+    constrained Delaunay meshing (Section~\ref{sec:meshgen_constrained}).
+  \item \textbf{Implicit representation}: the domain is a level set of a
+    function, often a \textbf{signed distance field} (Definition
+    \ref{def:sdf_volume}, Chapter~\ref{ch:voxel_geometry}); level-set
+    methods \cite{osher2003} evolve the boundary, and the mesh is
+    regenerated by marching-cubes-style extraction
+    (Section~\ref{sec:voxel_to_mesh}).
+  \item \textbf{Voxel representation}: the domain is a regular grid of
+    occupied cells (Chapter~\ref{ch:voxel_geometry}); Cartesian-grid
+    methods skip meshing entirely and pay with stair-stepped boundaries.
+  \item \textbf{Point-cloud representation}: the domain is known only
+    through samples of its boundary, the input to the reconstruction
+    algorithms of Chapter~\ref{ch:shape_reconstruction}.
+\end{itemize}
+
+The mesh that results is either \textbf{structured} (regular combinatorics,
+such as a Cartesian grid or a logically rectangular quad mesh) or
+\textbf{unstructured} (an arbitrary simplicial complex). Structured grids
+have cheap data access and cache-friendly orderings (the space-filling
+curve reorderings of Chapter~\ref{ch:space_filling_curves}) but cannot
+conform to complicated boundaries without distortion; unstructured
+triangular and tetrahedral meshes conform exactly but pay a storage and
+indirection cost per cell. Practice blends them: a structured block grid
+near smooth boundaries, an unstructured tetrahedral interior, and a
+conforming interface in between \cite{geuzaine2009,persson2004}.
+
+A second geometric task is ubiquitous once the mesh exists: \textbf{point
+location}. Particles advected through a flow, moving interfaces, and
+adaptive remeshing all need to answer ``which cell contains this point?''
+against a mesh that changes over time. The machinery of
+Chapter~\ref{ch:point_location} --- walking through the triangulation
+(Section~\ref{sec:pointloc_triangulations}), history DAGs
+(Section~\ref{sec:pointloc_search_dags}), and Kirkpatrick's hierarchy
+(Section~\ref{sec:pointloc_kirkpatrick}) --- provides logarithmic-time
+queries \cite{deberg2008}.
+
+\begin{definition}[Conforming Mesh]\label{def:scientific_conforming}
+A mesh \textbf{conforms} to the domain if every boundary element of the
+domain is exactly a union of mesh elements, and it is \textbf{conforming}
+as a complex if any two cells intersect in a shared face. Conformity to the
+domain makes the boundary conditions well posed; conformity as a complex
+makes the finite-element space $V_h$ well defined.
+\end{definition}
+
+\begin{remark}
+The validity checks of Chapter~\ref{ch:mesh_analysis} --- connected
+components, boundary detection, orientability, manifoldness, and the Euler
+characteristic (Sections~\ref{sec:mesh_connected_components}--\ref{sec:euler_characteristic})
+--- are run automatically on every mesh that enters a production solver.
+\end{remark}
+
+\index{structured grid}\index{unstructured grid}\index{point location}\index{signed distance field}
+
 \section{Adaptive Refinement}
 \label{sec:scientific_adaptive}
+
+\subsection{1. Overview}
+
+\textbf{Adaptive refinement}\index{adaptive refinement} is the loop: solve
+the discrete problem on the current mesh, estimate the local error from the
+computed solution, mark the cells whose error indicator is large, refine
+them conformingly, and iterate until the total error is below the tolerance.
+The engine is \textbf{a-posteriori error estimation}: the indicator is
+computed from the discrete solution $u_h$ and the data, not from the
+unknown exact solution \cite{ainsworth2000,zienkiewicz2005}. Adaptivity is
+what makes large-scale computation feasible: the solution of an elliptic
+problem on an L-shaped domain concentrates its error near the re-entrant
+corner, and a mesh that resolves the singularity but stays coarse elsewhere
+reaches a given accuracy with orders of magnitude fewer cells than any
+uniform refinement.
+
+The geometric side of the loop is \textbf{conforming h-refinement}. In two
+dimensions the standard templates are newest-vertex and longest-edge
+bisection; refinement propagates across the opposite edge to eliminate
+hanging nodes, guaranteeing that the mesh remains a simplicial complex
+(Section~\ref{sec:meshgen_simplicial}). In three dimensions, longest-edge
+bisection has the same conforming property. The alternative --- regenerating
+the whole mesh with a new size field --- is what Delaunay refinement does
+when the size field is a stopping criterion (Section~\ref{sec:meshgen_adaptive}),
+inheriting the guarantees of Sections~\ref{sec:meshgen_refinement}--\ref{sec:meshgen_chew}.
+
+\subsection{2. Definitions}
+
+\begin{definition}[A-Posteriori Error Indicator]\label{def:scientific_error_indicator}
+A cell-wise quantity $\eta_T$ is an \textbf{a-posteriori error indicator}
+for the discrete solution $u_h$ if it is computable from $u_h$ and the data
+and captures the local contribution to the true error: the total estimator
+is $\eta = \bigl(\sum_T \eta_T^2\bigr)^{1/2}$, and refinement targets cells
+with large $\eta_T$. For elliptic problems the standard indicator combines
+the interior residual (the equation not satisfied inside $T$) and the jump
+residual (the flux jump across the edges of $T$).
+\end{definition}
+
+\begin{definition}[Bulk Marking]\label{def:scientific_bulk_marking}
+Given a parameter $\theta \in (0,1)$, \textbf{D{\"o}rfler (bulk) marking}
+selects a minimal set $M$ of cells with
+$\sum_{T \in M} \eta_T^2 \ge \theta \sum_T \eta_T^2$, found by sorting the
+indicators and taking a prefix.
+\end{definition}
+
+\begin{definition}[Conforming Refinement]\label{def:scientific_conforming_refinement}
+A refinement of a simplicial mesh is \textbf{conforming} if the result is
+again a simplicial complex. Hanging nodes --- vertices in the interior of an
+edge or face --- are the violation, and the propagation rules of
+newest-vertex and longest-edge bisection prevent them.
+\end{definition}
+
+\subsection{3. Theory}
+
+\begin{theorem}[Reliability and Efficiency]\label{thm:scientific_reliability}
+Let $\eta_T$ be the residual indicator of Definition
+\ref{def:scientific_error_indicator}. There are constants $C_{\mathrm{rel}}$
+and $C_{\mathrm{eff}}$, independent of the mesh size, such that
+\[
+\|u - u_h\| \;\le\; C_{\mathrm{rel}}\, \eta
+\qquad\text{and}\qquad
+\eta \;\le\; C_{\mathrm{eff}}\, \|u - u_h\| + \text{oscillation terms},
+\]
+where the oscillation terms are of higher order. The upper bound
+(\textbf{reliability}) guarantees that a small estimator implies a small
+error; the lower bound (\textbf{efficiency}) guarantees that refinement is
+not wasted where the error is already small.
+\end{theorem}
+
+\begin{theorem}[Convergence of the Adaptive Loop]\label{thm:scientific_adaptive_convergence}
+Let the adaptive loop use residual indicators, bulk marking with fixed
+$\theta$, and conforming bisection. Then the discrete solutions converge to
+the exact solution, and for problems with point singularities the adaptive
+sequence achieves the same asymptotic error rate per cell as a uniform
+sequence would achieve in the absence of the singularity.
+\end{theorem}
+
+The first statement is classical \cite{ainsworth2000}; the second --- the
+optimality of adaptive refinement --- is why adaptivity is not a heuristic.
+The geometric part of the proof is the conformity of the bisection: a
+non-conforming refinement would pollute the error indicator with artificial
+jumps and destroy the reliability bound.
+
+\subsection{4. Pseudocode}
+
+\begin{algorithm}[htbp]
+\caption{Adaptive Finite-Element Loop}
+\label{alg:scientific_adaptive_refine}
+\begin{algorithmic}[1]
+\Require initial conforming mesh $\mathcal{M}_0$, tolerance $\varepsilon$, marking parameter $\theta$.
+\Ensure discrete solution $u_h$ with estimated error at most $\varepsilon$.
+\Function{AdaptiveSolve}{$\mathcal{M}_0$, $\varepsilon$, $\theta$}
+  \State $k \gets 0$
+  \Repeat
+    \State solve the linear system on $\mathcal{M}_k$ to obtain $u_h$
+    \State compute the indicator $\eta_T$ on every cell $T$; set $\eta \gets (\sum_T \eta_T^2)^{1/2}$
+    \If{$\eta \le \varepsilon$}
+      \State \Return $u_h$
+    \EndIf
+    \State mark the minimal set $M$ of cells with bulk sum $\ge \theta \eta^2$
+    \State refine $M$ conformingly by bisection, propagating across shared faces
+    \State rebuild the mesh data structure and the system matrix for $\mathcal{M}_{k+1}$
+    \State $k \gets k + 1$
+  \Until{failed to change the mesh}
+  \State \Return $u_h$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{5. Parameter Selection}
+
+\begin{itemize}
+  \item \textbf{Marking parameter $\theta$}: values near $0.2$--$0.5$ are
+    standard; smaller $\theta$ refines more cells per step, and the theory
+    holds for any fixed $\theta \in (0,1)$.
+  \item \textbf{Refinement ratio}: bisection multiplies the cell count by a
+    constant per step; the ratio of marked to unmarked cells controls how
+    many steps are needed to double the effective resolution.
+  \item \textbf{Indicator scaling}: the estimator is an upper bound with an
+    unknown constant; calibrating the tolerance against a manufactured
+    solution (Section~\ref{sec:scientific_case_study}) removes systematic
+    over- and under-refinement.
+\end{itemize}
+
+\subsection{6. Complexity}
+
+\begin{itemize}
+  \item \textbf{Time}: each step costs $O(n_k \log n_k)$ for the solve and
+    $O(n_k)$ for estimation and marking on a mesh of $n_k$ cells; the
+    bisection templates are $O(1)$ per cell and the propagation visits each
+    edge once.
+  \item \textbf{Cells}: the total work is proportional to the size of the
+    final mesh, which for singularity-dominated problems is far smaller
+    than the uniform-refinement count at the same accuracy.
+\end{itemize}
+
+\subsection{7. Usages}
+
+\begin{itemize}
+  \item \textbf{Structural mechanics}: stress concentrates at corners and
+    cracks, and the loop targets exactly those cells \cite{zienkiewicz2005}.
+  \item \textbf{Computational fluid dynamics}: boundary layers and shocks
+    are localized, so adaptive meshing with anisotropic cells near walls is
+    standard practice \cite{frey2000,geuzaine2009}.
+  \item \textbf{Regeneration-driven adaptivity}: when the mesh is rebuilt
+    rather than bisected, the size field of Section~\ref{sec:meshgen_adaptive}
+    is set to the indicator $\eta_T$, so Delaunay refinement
+    (Section~\ref{sec:meshgen_refinement}) produces the adapted mesh with
+    its angle guarantee intact.
+\end{itemize}
+
+\subsection{8. Testing Methods and Edge Cases}
+
+\begin{itemize}
+  \item \textbf{Manufactured solutions}: choose a known $u$ with a
+    prescribed singularity, insert it as data, and check that the adaptive
+    loop recovers the optimal convergence order while a uniform loop stalls
+    (Section~\ref{sec:scientific_case_study}).
+  \item \textbf{Conformity checks}: after every refinement step verify that
+    no hanging nodes survive, using the boundary and manifoldness routines
+    of Chapter~\ref{ch:mesh_analysis}.
+  \item \textbf{Oscillation failure}: on data that change faster than the
+    mesh resolves, the estimator can be dominated by oscillation terms;
+    test with a strongly varying source term and verify reliability
+    numerically.
+\end{itemize}
+
+\subsection{9. References}
+
+A-posteriori estimation and the adaptive theory are developed in full by
+Ainsworth and Oden \cite{ainsworth2000} and in the finite-element classics
+\cite{zienkiewicz2005,strang2007}; the geometric refinement machinery is
+Chapter~\ref{ch:mesh_generation}, in particular the Delaunay refinement
+analysis of Shewchuk \cite{shewchuk2002}.
 
 \section{Particle Methods}
 \label{sec:scientific_particles}
 
+Many simulations are governed not by a field on a mesh but by a system of
+interacting points: \textbf{molecular dynamics} (MD) integrates Newton's
+equations for tens of thousands to hundreds of millions of atoms, and
+\textbf{gravitational N-body} dynamics integrates them for stars or dark
+matter particles. In both settings the geometry of the point set --- not
+the physics of the forces --- decides the computational cost, because every
+force is a function of pairwise distance.
+
+\index{molecular dynamics}\index{N-body problem}\index{particle methods}
+
+\textbf{Molecular modeling.} Atoms are naturally modeled as weighted
+points: a nucleus position $p_i$ and a van der Waals radius $r_i$. Two
+geometric structures built from these weighted sites dominate the field.
+The first is the \textbf{power diagram}.
+
+\begin{definition}[Power Diagram]\label{def:scientific_power_cell}
+Given weighted sites $(p_i, r_i)$ in $\mathbb{R}^3$, the \textbf{power
+distance} of a point $x$ from site $i$ is
+$\pi_i(x) = \|x - p_i\|^2 - r_i^2$. The \textbf{power cell} of site $i$ is
+$\{ x : \pi_i(x) \le \pi_j(x) \text{ for all } j \}$, and the \textbf{power
+diagram} is the cell complex of all power cells. It is the dual of the
+regular triangulation (Definition~\ref{def:regular_triangulation}, in
+Chapter~\ref{ch:delaunay_triangulations}).
+\end{definition}
+
+For a fixed molecule, the power diagram assigns every point of space to the
+atom that dominates it, and the power cells form the natural Voronoi
+tessellation of a molecule used for volumes, packing fractions, and
+neighbor analysis \cite{aurenhammer1987,okabe2000}. When the weights are
+equal the power diagram degenerates to the ordinary Voronoi diagram of
+Chapter~\ref{ch:voronoi_diagrams}, and the Delaunay triangulation of the
+atomic positions is the dual graph used to identify bonded neighbors,
+contact surfaces, and void networks in dense random packings
+\cite{okabe2000,conway1999}.
+
+The second canonical structure is the \textbf{alpha complex} of the atomic
+balls, which computes molecular surfaces.
+
+\begin{definition}[Solvent-Accessible Surface]\label{def:scientific_solvent_surface}
+Let the molecule be the union of balls $(p_i, r_i)$ and let $r_w$ be the
+radius of a solvent probe (about $1.4$ angstrom for water). The
+\textbf{solvent-accessible surface} (SAS) is the boundary of the union of
+inflated balls $(p_i, r_i + r_w)$; the \textbf{solvent-excluded surface}
+(SES) is the boundary of the region the probe cannot reach. Both are
+obtained from the alpha complex of the inflated balls: for a suitable
+radius the alpha complex deforms onto the union of balls, and its boundary
+is the SAS.
+\end{definition}
+
+The connection is the \textbf{union of balls and its dual shape}: the alpha
+complex of Definition~\ref{def:delaunay_alpha_complex} (and the alpha shape
+of Definition~\ref{def:shape_alpha_shape}) is homotopy-equivalent to the
+union of balls, so the molecular surface is a subcomplex of the Delaunay
+triangulation of the atomic centers \cite{edelsbrunner1995,
+edelsbrunner1983alpha,edelsbrunner1994}. Surface area and volume --- used
+in drug design for binding free energies --- are then sums over the
+tetrahedra of this complex \cite{aurenhammer1987}.
+
+\begin{remark}
+Hard-sphere packing is the same geometry at a coarser scale: the Voronoi
+diagram of a dense random packing partitions space into cells whose volumes
+are measured against the atomic volume to give a packing fraction, and the
+Delaunay tetrahedra reveal the largest interstitial voids. The packing
+problems of Chapter~\ref{ch:packing_algorithms} and the lattice theory of
+Section~\ref{sec:scientific_nearest_neighbor} are the discrete version of
+this story \cite{conway1999,okabe2000}.
+\end{remark}
+
+The simulation itself then needs the proximity machinery. A short-range MD
+force is truncated at a cutoff radius $r_c$, so the force on each atom
+depends only on atoms within $r_c$; brute-force pair enumeration is
+$O(n^2)$. The cell lists and tree structures of
+Section~\ref{sec:scientific_decomposition} reduce this to $O(n + m)$ with
+$m$ the number of pairs within the cutoff, and long-range forces use the
+tree approximations of that section as well.
+
 \section{Nearest-Neighbor Computations}
 \label{sec:scientific_nearest_neighbor}
+
+Almost every particle method begins with a \textbf{nearest-neighbor query}
+(Definition~\ref{def:nearest_neighbor}, Chapter~\ref{ch:proximity}): given
+a query point, find the closest particle. Such queries locate the atoms
+that should interact, the cell containing a field point, the material
+interface closest to a moving front, and the reference atom for a
+coordination analysis \cite{deberg2008,ericson2004}:
+\begin{itemize}
+  \item \textbf{kd-trees} (Section~\ref{sec:kd_tree},
+    Chapter~\ref{ch:spatial_structures}): the standard tool for
+    all-nearest-neighbor and fixed-radius searches in dimensions up to
+    about $20$. A balanced kd-tree is built in $O(n \log n)$ time
+    (Theorem~\ref{thm:kd_build_complexity}) and answers queries with a
+    branch-and-bound pruning argument (Theorem~\ref{thm:kd_nn_complexity})
+    \cite{bentley1975,friedman1977}.
+  \item \textbf{Quadtrees and octrees} (Section~\ref{sec:quadtree}): the
+    grid-aligned hierarchy of choice for range queries, cell lists, and
+    adaptive meshing, with the subdivision and query bounds of
+    Theorem~\ref{thm:qt_complexity} \cite{finkel1974,samet1984}.
+  \item \textbf{Voronoi diagrams} (Chapter~\ref{ch:voronoi_diagrams}):
+    the diagram answers exact nearest-site queries by point location
+    (Section~\ref{sec:voronoi_diagram}), and its dual Delaunay
+    triangulation lists the pairs that can be nearest neighbors --- the
+    empty-circle property (Section~\ref{sec:delaunay_empty_circumcircle})
+    is exactly the statement that a non-neighbor pair can be certified
+    without checking every other point \cite{okabe2000,aurenhammer1991,
+    voronoi1908}.
+\end{itemize}
+
+\textbf{Material science and crystal structure.} Crystalline materials are
+the canonical domain where these structures are not a tool but the subject.
+A perfect crystal is a \textbf{Bravais lattice}.
+
+\begin{definition}[Bravais Lattice]\label{def:scientific_bravais_lattice}
+A \textbf{Bravais lattice} in $\mathbb{R}^d$ is the additive group generated
+by $d$ linearly independent basis vectors $a_1, \dots, a_d$:
+$\Lambda = \{ \sum_i n_i a_i : n_i \in \mathbb{Z} \}$. The \textbf{primitive
+cell} is the parallelepiped spanned by the $a_i$; the lattice tiles
+$\mathbb{R}^d$ by translations.
+\end{definition}
+
+\begin{theorem}[Wigner--Seitz Cell and Brillouin Zone]
+\label{thm:scientific_wigner_seitz}
+The Voronoi cell of a lattice point in $\Lambda$ --- its
+\textbf{Wigner--Seitz cell} --- is a centrally symmetric polytope, and the
+collection of all such cells is a Voronoi diagram
+(Definition~\ref{def:voronoi_cell}, Chapter~\ref{ch:voronoi_diagrams})
+invariant under the lattice translations. The Fourier-dual polytope, the
+\textbf{Brillouin zone}, has a face structure that governs the electronic
+band structure of the crystal.
+\end{theorem}
+
+The Wigner--Seitz cell is the unit cell of the lattice Voronoi diagram,
+computed by the same half-plane intersection algorithms as any Voronoi
+cell \cite{voronoi1908,okabe2000,conway1999}. Its combinatorics encode
+crystallographic facts: the number of facets equals the
+\textbf{coordination number} (the number of nearest neighbors of a lattice
+point), and the Delaunay triangulation of the lattice points lists every
+pair that can form a bond. For the face-centered-cubic lattice the
+Wigner--Seitz cell is a truncated octahedron with 14 facets (6 square, 8
+hexagonal), giving coordination number 12.
+
+\begin{definition}[Coordination Shells]\label{def:scientific_coordination}
+For a lattice point $p$, the \textbf{coordination shells} are the sets of
+lattice points at each successive distance from $p$. The Voronoi cell of
+$p$ determines the first shell (its Delaunay neighbors); the
+\textbf{radial distribution function} of a material is the histogram of
+shell radii averaged over all lattice points.
+\end{definition}
+
+In \textbf{atomistic simulation} the same structures answer dynamic
+questions: a defect (vacancy, dislocation, grain boundary) distorts the
+lattice, and the natural detector is to compare the local Voronoi cell of
+each atom with the ideal Wigner--Seitz cell --- a nearest-neighbor
+computation on every time step \cite{okabe2000}.
+
+\index{Bravais lattice}\index{Wigner--Seitz cell}\index{Brillouin zone}\index{coordination number}\index{radial distribution function}
 
 \section{Spatial Decomposition}
 \label{sec:scientific_decomposition}
 
+\index{spatial decomposition}\index{cell list}
+
+The nearest-neighbor structures of the previous section answer point
+queries; the \textbf{spatial decomposition} methods of this section answer
+bulk questions --- ``which pairs interact?'', ``what is the total force on
+everything?'' --- by dividing space into a hierarchy. Three decompositions
+dominate scientific computing, in increasing order of sophistication.
+
+\textbf{Cell lists.} The simplest and most heavily used structure is the
+uniform grid, also called the linked-cell method.
+
+\begin{definition}[Cell List]\label{def:scientific_cell_list}
+Given a cutoff radius $r_c$ and a grid of cell side at least $r_c$, a
+\textbf{cell list} stores for each cell the particles inside it. A particle
+interacts only with particles in its own cell and in the neighboring cells
+($3^d - 1$ of them in $d$ dimensions), so all interacting pairs are found
+by scanning each particle's local neighborhood.
+\end{definition}
+
+Cell lists give $O(n + m)$ pair enumeration, where $m$ is the number of
+reported pairs, with constants small enough that MD codes with hundreds of
+millions of atoms use them as the base layer. Their weakness is the fixed
+grid: if the density varies by orders of magnitude, the cell list is either
+wastefully empty or pathologically full --- the motivation for the adaptive
+hierarchies below \cite{ericson2004,samet1984}.
+
+\textbf{Barnes--Hut treecodes.} For long-range forces (gravity,
+electrostatics) every pair contributes, and truncation is physically wrong.
+The \textbf{Barnes--Hut algorithm} \cite{barnes1986} exploits instead that
+a well-separated cluster of particles behaves like a single multipole. The
+positions are inserted into an octree (Chapter~\ref{ch:spatial_structures},
+Section~\ref{sec:quadtree}); each cell stores the total mass and center of
+mass of its subtree; and the force on a body is computed by a traversal
+that replaces any cell whose width divided by the body--cell distance is
+below an opening threshold $\theta$ by its multipole moment.
+
+\begin{algorithm}[htbp]
+\caption{Barnes--Hut Force Evaluation}
+\label{alg:scientific_barnes_hut}
+\begin{algorithmic}[1]
+\Require A set of bodies with masses and positions, opening threshold $\theta$.
+\Ensure An approximate force on every body.
+\Function{BarnesHut}{bodies}
+  \State build the octree of body positions; store mass and center of mass per cell
+  \For{each body $p$}
+    \State \Call{ComputeForce}{p, root, zero}
+  \EndFor
+\EndFunction
+\Function{ComputeForce}{p, c, f}
+  \If{$c$ is a leaf}
+    \State add the exact two-body force of $c$'s body to $f$
+  \ElsIf{width of $c$ divided by the distance from $p$ to $c$ is below $\theta$}
+    \State add the multipole force of cell $c$ to $f$
+  \Else
+    \For{each child $c'$ of $c$}
+      \State \Call{ComputeForce}{p, c', f}
+    \EndFor
+  \EndIf
+  \State \Return $f$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\begin{theorem}[Barnes--Hut Complexity]\label{thm:scientific_barnes_hut}
+The octree over $n$ bodies is built in $O(n \log n)$ time and $O(n)$ space,
+and with a fixed opening threshold $\theta$ the traversal of
+Algorithm~\ref{alg:scientific_barnes_hut} evaluates an approximate force on
+all $n$ bodies in $O(n \log n)$ time. The error of a single multipole step
+is $O(\theta^2)$ relative to the true cluster force, improving with the
+order of the multipole expansion.
+\end{theorem}
+
+The $O(n \log n)$ bound is the entire point: a naive evaluation is $O(n^2)$,
+and an N-body simulation of $10^7$ bodies is then $10^{14}$ operations per
+timestep against roughly $10^8$ for the treecode \cite{barnes1986}.
+
+\textbf{Well-separated pair decomposition (WSPD).} The strongest geometric
+abstraction of the same idea is the WSPD of Chapter~\ref{ch:proximity}
+\cite{callahan1995}: a decomposition of the $\binom{n}{2}$ pairs into
+$O(n)$ pairs of clusters, each pair separated by a constant factor relative
+to the cluster diameters. Every bounded-degree kernel --- gravitational,
+electrostatic, smoothed molecular --- is then evaluated as a sum over the
+$O(n)$ cluster pairs, and the decomposition is provably independent of the
+kernel. Its construction (via a compressed quadtree, Section~\ref{sec:quadtree})
+costs $O(n \log n)$.
+
+\begin{remark}
+The same decomposition machinery serves collision and contact detection in
+molecular dynamics: the near pairs are found by cell lists, the far pairs
+are never considered, and the boundary between the two is drawn by the
+cutoff $r_c$ --- kept consistent across process boundaries as particles
+move (Section~\ref{sec:scientific_parallel}).
+\end{remark}
+
+\index{Barnes--Hut}\index{treecode}\index{well-separated pair decomposition}\index{linked-cell method}
+
 \section{Parallel Geometric Algorithms}
 \label{sec:scientific_parallel}
+
+\index{parallel computing}\index{domain decomposition}
+
+Scientific simulations run on thousands of processors, and the geometry
+again decides the communication cost. The two dominant patterns are
+\textbf{geometric domain decomposition} (for field solvers) and
+\textbf{distributed spatial hierarchies} (for particle methods).
+
+\begin{definition}[Geometric Partition]\label{def:scientific_partition}
+A \textbf{geometric partition} of a mesh with $n$ cells into $k$ parts
+assigns each cell to exactly one part so that the parts have roughly equal
+size and the \textbf{interface} --- the set of edges shared by cells of
+different parts --- is small. The communication volume of a parallel solve
+is proportional to the interface size.
+\end{definition}
+
+Partitioning by a space-filling curve (Chapter~\ref{ch:space_filling_curves})
+is the practical geometric answer: order the cells by their position under
+a Morton or Hilbert curve (Sections~\ref{sec:morton_curve} and
+\ref{sec:hilbert_curve}) and cut the sorted list into $k$ contiguous
+blocks, which are compact and near-balanced \cite{morton1966}. The same
+curves give the \textbf{cache-oblivious ordering} that makes sparse-matrix
+solvers fast on a single node: cells adjacent in space are adjacent in
+memory.
+
+For particle methods the analogous structure is the \textbf{distributed
+octree}: each process owns a spatial subtree, cells are replicated near
+their boundaries (a \textbf{ghost layer}\index{ghost layer} of width equal
+to the force cutoff or the opening threshold), and particles that leave a
+process's subtree migrate to the owner. The Barnes--Hut traversal of
+Algorithm~\ref{alg:scientific_barnes_hut} then runs locally, communicating
+only the masses and centers of mass of boundary cells --- the locally
+essential tree \cite{barnes1986}.
+
+Mesh generation itself is increasingly parallel. Delaunay refinement
+(Section~\ref{sec:meshgen_refinement}) is data-parallel in its point
+insertions, but the legalization step (Section~\ref{sec:delaunay_edge_flipping})
+couples nearby insertions; production codes partition the domain, mesh each
+part independently, and reconcile the interfaces, or parallelize the cavity
+construction of the incremental Delaunay algorithm
+(Section~\ref{sec:delaunay_randomized}) \cite{frey2000,si2015}. The
+correctness arguments reuse the sequential ones: a cavity is defined by the
+empty-circumsphere property (Definition~\ref{def:empty_circumsphere}), a
+local predicate, so two insertions commute whenever their cavities are
+disjoint.
+
+\begin{remark}
+Reproducibility is a geometric concern in parallel codes: floating-point
+sums depend on the order of the interface exchange, so two runs with the
+same inputs can differ in the last digits. The remedy is deterministic
+partitioning (the same curve and cut points) and a deterministic traversal
+order.
+\end{remark}
+
+\index{space-filling curve}\index{load balancing}\index{distributed octree}
 
 \section{Large-Scale Scientific Geometry}
 \label{sec:scientific_large_scale}
 
+\index{medical imaging}
+
+The final role of geometry in scientific computing is the recovery of shape
+from measurements, and nowhere is that role more consequential than in
+\textbf{medical imaging}. A CT or MRI scan is not an image of a surface; it
+is a scalar field sampled on a regular grid --- Hounsfield units from
+X-ray absorption in CT, proton densities from MRI --- from which anatomical
+geometry must be reconstructed. The pipeline has four stages, each a
+chapter of this book.
+
+\textbf{Isosurface extraction.} The first stage converts the sampled field
+into a surface.
+
+\begin{definition}[Isosurface]\label{def:scientific_isosurface}
+Given a scalar field $f$ sampled on a grid and a level $c$, the
+\textbf{isosurface} is the level set $\{x : f(x) = c\}$
+(Definition~\ref{def:shape_level_set}, Chapter~\ref{ch:shape_reconstruction}).
+It is extracted on each grid cell by \textbf{marching cubes}
+(Definition~\ref{def:marching_cubes_grid}, Chapter~\ref{ch:voxel_geometry}),
+which interpolates the field along the cell edges and connects the
+interpolated points into triangles according to the topology of the edge
+crossing patterns \cite{lorensen1987}. The result is a closed triangulated
+surface for each organ, validated by the manifold and watertightness checks
+of Chapter~\ref{ch:mesh_analysis} (Definitions~\ref{def:surface_mesh} and
+\ref{def:watertight}).
+\end{definition}
+
+When the data are sparse or noisy --- anisotropic MRI resolution,
+ultrasound speckle --- the grid is abandoned and the surface is
+reconstructed from a point cloud by the algorithms of
+Chapter~\ref{ch:shape_reconstruction}: alpha shapes
+(Definition~\ref{def:shape_alpha_shape}), the crust and cocone algorithms
+(Section~\ref{sec:shape_reconstruction_surface}) with their sampling
+guarantees (Theorem~\ref{thm:shape_sampling_guarantee}), and Poisson
+surface reconstruction (Section~\ref{sec:shape_poisson_reconstruction})
+\cite{amenta1998,amentabern1999,boissonnat2005,dey2007}.
+
+\textbf{Computing volumes.} From the closed surface, clinically relevant
+quantities --- organ volumes, tumor masses, bone fractions --- are computed
+by the divergence theorem.
+
+\begin{theorem}[Volume of a Polyhedron]\label{thm:scientific_divergence_volume}
+Let the surface of a solid $\Omega$ be a closed triangulation with
+outward-oriented triangles $(a, b, c)$. Then
+\[
+\operatorname{vol}(\Omega)
+= \frac{1}{6} \sum_{(a,b,c)} a \cdot (b \times c),
+\]
+obtained from the divergence theorem with the vector field $x/3$. The
+formula is exact for polyhedra, requires only the triangle soup (no grid),
+and also yields the center of mass by replacing the integrand with higher
+moments.
+\end{theorem}
+
+Because the formula sums signed terms, the orientation of the reconstructed
+surface matters: an inverted triangle flips the sign of its contribution,
+which is why the orientability routines of Chapter~\ref{ch:mesh_analysis}
+(Section~\ref{sec:mesh_orientability}) are run before any volume is
+reported. When the field is graded (CT is calibrated so each voxel value
+maps to a physical density), the volume is replaced by the integrated
+density --- an integration on the grid of Chapter~\ref{ch:voxel_geometry}.
+
+\textbf{Geometric morphometry.} The last stage turns shapes into numbers
+for diagnosis, progression tracking, and population studies.
+
+\begin{definition}[Landmark-Based Morphometry]\label{def:scientific_landmark}
+A \textbf{landmark} is a point of established correspondence on a surface:
+a sulcus tip, an extremal curvature point, or the vertex nearest a
+neuroanatomical atlas coordinate. \textbf{Geometric morphometry} compares
+shapes by removing the nuisance variability (translation, rotation, scale)
+through \textbf{Procrustes alignment} of the landmark configurations and
+then measuring the residual deformation between configurations with a
+thin-plate spline interpolation \cite{bookstein1991}. The landmarks also
+transport whole surfaces between subjects, the correspondence problem of
+Chapter~\ref{ch:geometric_matching}.
+\end{definition}
+
+\begin{remark}
+The same reconstruction, volume, and morphometry pipeline runs in
+materials science (X-ray microtomography of alloys, ceramics, rock cores)
+and in geophysics (seismic imaging). The scale is the difference: medical
+volumes are gigabytes, seismic and materials volumes are terabytes, and
+the streaming and external-memory structures of \cite{vitter2001} keep the
+geometry algorithms intact at that scale.
+\end{remark}
+
+\index{isosurface}\index{marching cubes}\index{morphometry}\index{Procrustes alignment}
+
 \section{Case Study: PDE Mesh Construction}
 \label{sec:scientific_case_study}
 
+We assemble the chapter's machinery on a canonical problem: solve
+$-\Delta u = f$ on an L-shaped domain with a Dirichlet boundary condition,
+to a prescribed tolerance, with the fewest possible cells. The re-entrant
+corner creates a singularity in the solution --- the exact situation that
+defeats uniform refinement and motivates everything in this chapter. The
+pipeline is:
+
+\begin{enumerate}
+  \item \textbf{Domain}: the domain is a polygon with an indentation, i.e.,
+    a boundary representation (Section~\ref{sec:scientific_discretization}),
+    triangulated by its constrained Delaunay triangulation
+    (Section~\ref{sec:meshgen_constrained}).
+  \item \textbf{Initial mesh}: Delaunay refinement
+    (Algorithm~\ref{alg:meshgen_refinement},
+    Section~\ref{sec:meshgen_refinement}) inserts circumcenters until every
+    triangle satisfies the radius--edge bound of
+    Section~\ref{sec:meshgen_quality}; the output is conforming with the
+    provable angle bound of Section~\ref{sec:meshgen_ruppert}.
+  \item \textbf{Certification}: the mesh is checked with the routines of
+    Chapter~\ref{ch:mesh_analysis} (connected components, boundary
+    detection, orientability, Euler characteristic), and the quality
+    histograms confirm the angle bound numerically.
+  \item \textbf{Solve and estimate}: the stiffness matrix is assembled and
+    solved (the conditioning follows
+    Theorem~\ref{thm:scientific_conditioning}); the residual indicator of
+    Definition~\ref{def:scientific_error_indicator} is evaluated on every
+    cell, and near the corner the indicators are orders of magnitude larger
+    than elsewhere.
+  \item \textbf{Adapt}: bulk marking (Definition~\ref{def:scientific_bulk_marking})
+    selects the corner cells, conforming bisection
+    (Definition~\ref{def:scientific_conforming_refinement}) refines them,
+    and the loop of Algorithm~\ref{alg:scientific_adaptive_refine} repeats,
+    concentrating cells in a shrinking neighborhood of the corner; the
+    reliability bound (Theorem~\ref{thm:scientific_reliability}) guarantees
+    the estimator is an honest error measure.
+  \item \textbf{Verification}: calibrate the tolerance with a manufactured
+    solution that has the corner singularity and confirm that the adaptive
+    loop reaches the error tolerance while a uniformly refined mesh with
+    the same budget does not (Section~\ref{sec:scientific_adaptive}).
+\end{enumerate}
+
+The same pipeline --- mesh generation, certification, solve, indicator,
+adaptive refinement --- is what the production meshers and solvers of the
+field wrap into single invocations \cite{geuzaine2009,si2015}, and each
+stage has a geometric kernel that this book develops in full generality
+\cite{deberg2008,zienkiewicz2005,ainsworth2000,persson2004}.
+
+\index{Poisson equation}\index{manufactured solution}
+
 \section{Project}
 \label{sec:scientific_project}
+
+Build a complete adaptive finite-element solver for Poisson's equation on a
+polygonal domain with a singularity (the L-shaped domain of
+Section~\ref{sec:scientific_case_study}), combining the chapters of this
+book into one running pipeline.
+
+\begin{enumerate}
+  \item \textbf{Input}: read a simple polygon with an indentation and a
+    source function $f$.
+  \item \textbf{Mesher}: implement the Delaunay refinement pipeline of
+    Section~\ref{sec:meshgen_refinement} (constrained Delaunay
+    triangulation of the boundary, circumcenter insertion, encroachment
+    handling), reusing the predicates of Chapter~\ref{ch:geometric_predicates}.
+  \item \textbf{Certification}: verify the mesh with the routines of
+    Chapter~\ref{ch:mesh_analysis} (connectivity, boundary, orientability,
+    Euler characteristic) and plot the quality histogram of
+    Section~\ref{sec:meshgen_quality}.
+  \item \textbf{Solver}: assemble and solve the piecewise-linear system for
+    $-\Delta u = f$, using the conditioning analysis of
+    Theorem~\ref{thm:scientific_conditioning} to justify the iteration
+    count.
+  \item \textbf{Indicator}: implement the residual indicator of
+    Definition~\ref{def:scientific_error_indicator} (interior residual plus
+    edge jumps).
+  \item \textbf{Adaptive loop}: implement Algorithm
+    \ref{alg:scientific_adaptive_refine} with bulk marking and conforming
+    bisection; verify after every refinement step that no hanging nodes
+    survive.
+  \item \textbf{Verification}: confirm with a manufactured solution that the
+    adaptive loop reaches the tolerance and that the estimator is reliable
+    (Section~\ref{sec:scientific_case_study}); compare the cell count
+    against uniform refinement.
+  \item \textbf{Visualization}: plot the mesh colored by the indicator at
+    each iteration, animate the refinement concentrating at the corner, and
+    report the convergence history (error versus cells) on a log--log plot.
+\end{enumerate}
+
+The project is deliberately the union of Chapter~\ref{ch:mesh_generation},
+Chapter~\ref{ch:mesh_analysis}, and the adaptive machinery of this chapter;
+each of the eight items is a separately testable milestone, and the whole
+reproduces the industrial pipeline of \cite{geuzaine2009} at a scale of a
+few hundred thousand cells.
+
+\index{adaptive finite element project}

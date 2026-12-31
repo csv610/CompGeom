@@ -1,40 +1,1005 @@
 \chapter[Computational Geometry for Robotics]{Computational Geometry\\ for Robotics}
 \label{ch:applications_robotics}
 
-% Stub: outline only; content to be written.
+Robotics is geometry wearing a control loop. A robot must know what it is
+(its geometry and the shape of the world), where it can go (a configuration
+space carved up by obstacles), what it perceives (the geometry of its
+sensors), and where it is (its pose relative to a map). Every one of these
+questions is answered by the algorithms of this book: Minkowski sums build
+configuration spaces, visibility graphs and Voronoi diagrams organize the
+free space, GJK decides collisions, nearest-neighbor structures make
+sampling-based planners run, and range-image algorithms reconstruct the
+environment from sensor rays. Section~\ref{sec:robotics_robot_geometry}
+models the robot, Section~\ref{sec:robotics_collision} turns the collision
+query into a two-phase pipeline, Section~\ref{sec:robotics_configuration_spaces}
+builds the configuration space, and Section~\ref{sec:robotics_path_planning}
+reviews the exact and sampling-based planners that search it.
+Sections~\ref{sec:robotics_sensors}--\ref{sec:robotics_slam} treat sensing,
+localization, mapping, and the geometric structures behind SLAM.
+Section~\ref{sec:robotics_manipulation} turns to robot arms,
+Section~\ref{sec:robotics_navigation} to mobile autonomy, and the chapter
+closes with a case study (Section~\ref{sec:robotics_case_study}) and a
+project (Section~\ref{sec:robotics_project}). The theory companion is
+Chapter~\ref{ch:motion_planning}; this chapter reuses its vocabulary and
+emphasizes the computational-geometry core of each idea.
 
 \section{Robot Geometry}
 \label{sec:robotics_robot_geometry}
 
+A \textbf{robot}\index{robot} is a mechanical structure operating inside a
+workspace $\mathcal{W}\subseteq\mathbb{R}^2$ or $\mathbb{R}^3$: a chain of
+rigid \textbf{links}\index{link} connected by \textbf{joints}\index{joint}.
+The joint types that dominate industrial robotics are the
+\textbf{revolute} (hinge) joint, allowing one rotation about its axis, and
+the \textbf{prismatic} (sliding) joint, allowing one translation along its
+axis. A \textbf{serial chain} fixes one end to a base and leaves the other
+end free; the free end carries the \textbf{end effector}\index{end
+effector}, the part that does the work.
+
+\begin{definition}[Degrees of Freedom]\label{def:robotics_dof}
+  The \textbf{degrees of freedom} (DOF) of a robot is the number of
+  independent real parameters needed to determine the position of every
+  point of the robot. A \textbf{configuration}\index{configuration} is one
+  assignment of those parameters.
+\end{definition}
+
+The parameter count is what matters. A point robot translating in the plane
+has two DOF, $q=(x,y)$; a rigid body translating and rotating in the plane
+has three, $q=(x,y,\theta)$; a rigid body in space has six,
+$q=(x,y,z,\alpha,\beta,\gamma)$. An open chain with $n$ single-DOF joints
+has $n$ DOF: a planar $n$-link arm has $q=(\theta_1,\dots,\theta_n)$. The
+\textbf{forward kinematics}\index{forward kinematics} map a configuration
+to the end-effector pose; the inverse problem is generally harder and may
+have zero, one, or many solutions.
+
+\begin{definition}[Workspace]\label{def:robotics_workspace}
+  The \textbf{workspace} $\mathcal{W}$ is the physical space in which the
+  robot moves; the \textbf{reachable workspace} of the end effector is the
+  set of positions it can attain. Obstacles and the robot itself are
+  subsets of $\mathcal{W}$.
+\end{definition}
+
+\begin{example}[Degrees of Freedom of a Mobile Robot]\label{exa:robotics_dof_mobile}
+  A differential-drive robot has $q=(x,y,\theta)\in\mathbb{R}^2\times S^1$:
+  three DOF. It is \emph{nonholonomic}: the same pose is reachable along
+  different curves, so its motion family constrains planning
+  (Section~\ref{sec:robotics_navigation}) though not collision geometry.
+\end{example}
+
+The crucial distinction is between the workspace, where the robot is an
+extended object, and the \textbf{configuration space} $\mathcal{C}$, where
+the robot is a point and everything complicated has been pushed into the
+obstacles. The workspace is almost always two- or three-dimensional, while
+$\mathcal{C}$ has dimension equal to the DOF and can be very high.
+Section~\ref{sec:robotics_configuration_spaces} develops this reduction;
+the classical references are \cite{latombe1991}, \cite{choset2005}, and
+\cite{lavalle2006}.
+
+\index{robot}\index{degree of freedom}\index{workspace}\index{configuration space}
+
 \section{Collision Detection}
 \label{sec:robotics_collision}
+
+\subsection{1. Overview}
+
+Collision detection\index{collision detection} is the inner loop of
+planning, simulation, and control: every candidate motion and every
+simulation step reduces to the question ``does the robot, at this
+configuration, intersect anything?'' The work splits into two phases. The
+\textbf{broad phase}\index{broad phase} uses cheap conservative tests on
+simple bounding volumes to discard most candidate pairs; the
+\textbf{narrow phase}\index{narrow phase} runs an exact test only on the
+survivors. When objects move continuously between steps the check must be
+\textbf{continuous}, testing the swept region or reporting the time of
+first contact so that fast objects cannot ``tunnel.'' The practitioner
+references are Ericson \cite{ericson2004} and van den Bergen
+\cite{vandenbergen2004}; the convex machinery is developed in
+Chapter~\ref{ch:convex_intersection}.
+
+\subsection{2. Definitions}
+
+\begin{definition}[Bounding Volume]\label{def:robotics_bounding_volume}
+  A \textbf{bounding volume} of a set $S$ is a simple superset
+  $B \supseteq S$ whose pairwise overlap test is much cheaper than a test on
+  $S$ itself. Standard families are the \textbf{sphere}, the
+  \textbf{axis-aligned bounding box} (AABB), the \textbf{oriented bounding
+  box} (OBB), and the \textbf{$k$-DOP}, a convex polytope with $k$ fixed
+  orientations. Tightness and test cost trade off: spheres are cheapest to
+  test and least tight; $k$-DOPs are tight but cost more.
+\end{definition}
+
+\begin{definition}[Penetration Depth]\label{def:robotics_penetration_depth}
+  The \textbf{penetration depth} of two overlapping sets $A$ and $B$ is the
+  minimum translation of $B$ that separates them. It is the signed
+  companion of distance: distance is positive when sets are disjoint, zero
+  at contact, and penetration depth is positive when they overlap.
+\end{definition}
+
+A \textbf{bounding volume hierarchy} (BVH) is a binary tree whose root
+bounds an entire object and whose leaves bound individual primitives;
+traversing two BVHs tests only pairs of volumes whose ancestors overlapped.
+The broad phase may instead use grids, quadtrees, or a sweep-and-prune
+sorting of the volumes (Chapter~\ref{ch:spatial_structures}).
+
+\subsection{3. Theory}
+
+Two facts make the pipeline correct. First, bounding volumes are
+conservative: non-overlapping volumes prove non-intersecting objects.
+Second, the narrow phase reduces to convex machinery. A nonconvex robot or
+obstacle is decomposed into convex pieces (Chapter~\ref{ch:polygon_ops});
+the distance between convex $A$ and $B$ is computed through their
+\textbf{Minkowski difference} $A \ominus B$, which contains the origin
+exactly when the sets intersect
+(Section~\ref{sec:convexint_minkowski_difference}). Convex sets are
+described by \textbf{support functions}
+(Section~\ref{sec:convexint_support_functions},
+Definition~\ref{def:convexint_support}), on which the
+\textbf{Gilbert--Johnson--Keerthi} (GJK) algorithm \cite{gilbert1988} walks
+a simplex toward the origin and converges to the exact distance
+(Section~\ref{sec:convexint_gjk}). If the origin lies inside the Minkowski
+difference, GJK reports collision and the \textbf{expanding-polytope
+algorithm} (EPA) grows the witness simplex into a polytope whose face
+distance is the penetration depth (Section~\ref{sec:convexint_penetration_depth},
+Algorithm~\ref{alg:convexint_epa}). For disjoint convex polygons the
+separating-axis theorem gives the fastest exact test
+(Section~\ref{sec:convexint_sat}), and continuous motion is handled by
+conservative advancement over the swept features
+(Section~\ref{sec:convexint_continuous}, Algorithm~\ref{alg:convexint_ccd}).
+
+\subsection{4. Pseudocode}
+
+\begin{algorithm}[htbp]
+\caption{Broad-Phase BVH Pair Pruning with Narrow-Phase Finish}
+\label{alg:robotics_collision}
+\begin{algorithmic}[1]
+\Require Two objects $A$, $B$ with bounding-volume hierarchies $\mathrm{BVH}(A)$, $\mathrm{BVH}(B)$.
+\Ensure ``collision'' or ``no collision'', with a distance or penetration report.
+\Function{DetectCollision}{$A$, $B$}
+  \State $S \gets \{(r_A, r_B)\}$ \Comment{root volumes of the two hierarchies}
+  \While{$S \neq \emptyset$}
+    \State pop a pair $(u, v)$ of bounding volumes from $S$
+    \If{$u$ and $v$ overlap}
+      \If{$u$ and $v$ are leaves}
+        \State $d \gets$ narrow-phase distance test on the primitives (Algorithm~\ref{alg:robotics_gjk})
+        \If{$d \leq 0$} \State \Return collision with penetration report \EndIf
+      \Else
+        \State push the children of the larger volume against the smaller volume into $S$
+      \EndIf
+    \EndIf
+  \EndWhile
+  \State \Return no collision
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[htbp]
+\caption{GJK Distance Loop for Convex Sets}
+\label{alg:robotics_gjk}
+\begin{algorithmic}[1]
+\Require Convex sets $A$, $B$ with support mappings $h_A$, $h_B$; an initial direction $d$.
+\Ensure The distance between $A$ and $B$, or a collision report.
+\Function{GJK\_Distance}{$A$, $B$, $d$}
+  \State $M \gets A \ominus B$ \Comment{implicit: support of $M$ is $h_A - h_B$}
+  \State $S \gets \emptyset$ \Comment{simplex in $M$: point, segment, triangle, or tetrahedron}
+  \While{true}
+    \State $v \gets$ support point of $M$ in direction $d$
+    \If{$v \cdot d < 0$} \State \Return $\lVert d \rVert$ \Comment{separation certified} \EndIf
+    \State add $v$ to $S$; keep the sub-simplex of $S$ whose hull contains the point of $S$ closest to the origin
+    \State $d \gets$ closest point of $\operatorname{conv}(S)$ to the origin
+    \If{$d = 0$} \State \Return collision \Comment{run EPA for the penetration depth} \EndIf
+  \EndWhile
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+Arm self-collision is the same routine applied to each pair of links, with
+joint-adjacent pairs excluded; the kinematic chain prunes distant pairs
+before the broad phase runs.
+
+\subsection{5. Parameter Selection}
+
+\begin{itemize}
+\item \textbf{Bounding volumes}: spheres and AABBs when rotation is rare or
+  test cost dominates; OBBs and $k$-DOPs buy tightness for elongated
+  geometry \cite{ericson2004}.
+\item \textbf{Hierarchy shape}: median splits give balanced trees in
+  $O(s\log s)$ for $s$ primitives; leaf sizes of 2--8 reduce overhead.
+\item \textbf{Safety margin}: inflate every volume by $\varepsilon$ so the
+  discrete check is conservative, giving planning a built-in clearance; the
+  margin must match the configuration-space inflation of
+  Section~\ref{sec:robotics_configuration_spaces}.
+\item \textbf{GJK tolerance and predicates}: stop when the distance
+  estimate decreases by a relative threshold, and use the exact predicates
+  of Chapter~\ref{ch:geometric_predicates} so that contact
+  ``touching/not-touching'' decisions are consistent.
+\end{itemize}
+
+\subsection{6. Complexity}
+
+\begin{itemize}
+\item \textbf{Naive narrow phase}: $O(N^2)$ pair tests for $N$ objects.
+\item \textbf{Broad phase}: sorting or spatial hashing reduces tested pairs
+  to $O(N + K)$ for $K$ overlapping volumes; a BVH query costs
+  $O(\log s)$ per pair on well-separated scenes and $O(s_A s_B)$ in the
+  worst case \cite{ericson2004}.
+\item \textbf{GJK}: each iteration is a support query costing $O(n_A + n_B)$
+  for polytopes of $n_A, n_B$ features, converging in a small constant
+  number of iterations; termination is analyzed in
+  Section~\ref{sec:convexint_gjk} (Theorem~\ref{thm:convexint_gjk_term}).
+\end{itemize}
+
+\subsection{7. Usages}
+
+\begin{itemize}
+\item \textbf{Planning loops}: every candidate roadmap edge is a sequence of
+  collision queries (Section~\ref{sec:robotics_path_planning}).
+\item \textbf{Simulation}: physics engines need penetration depth to
+  resolve each contact.
+\item \textbf{Grasp verification}: a grasp is a query asking that the
+  gripper touches the object while nothing else does
+  (Section~\ref{sec:robotics_manipulation}).
+\end{itemize}
+
+\subsection{8. Testing Methods and Edge Cases}
+
+\begin{itemize}
+\item \textbf{Brute-force oracle}: compare against an $O(n^2)$ exact
+  intersection test on random and adversarial scenes.
+\item \textbf{Convex oracle}: cross-check GJK against the exact
+  convex-distance routines of Section~\ref{sec:convex_polygon_distance}
+  of Chapter~\ref{ch:enclosure_convex_distance}.
+\item \textbf{Contact configurations}: exactly touching, slightly
+  penetrating, and slightly separated poses must be classified
+  consistently.
+\item \textbf{Tunneling and degeneracies}: a small object crossing a thin
+  wall in one step must trigger the continuous test; coincident objects,
+  coplanar faces, and parallel axes in the separating-axis test must not
+  crash or flip.
+\end{itemize}
+
+\subsection{9. References}
+
+Practitioner accounts are Ericson \cite{ericson2004} and van den Bergen
+\cite{vandenbergen2004}; GJK is due to Gilbert, Johnson, and Keerthi
+\cite{gilbert1988}. The support-function and Minkowski-difference
+foundations are Chapter~\ref{ch:convex_intersection} and the handbook
+chapter of Halperin \cite{halperin2004}.
+
+\index{collision detection}\index{broad phase}\index{narrow phase}
+\index{GJK algorithm}\index{bounding volume hierarchy}
 
 \section{Configuration Spaces}
 \label{sec:robotics_configuration_spaces}
 
+The configuration-space method, introduced for robotics by Lozano-Perez
+\cite{lozanoperez1983}, replaces the motion of an extended robot by the
+motion of a point in a higher-dimensional space. Chapter~\ref{ch:motion_planning}
+(Section~\ref{sec:configuration_space}) defines
+$\mathcal{C}_{\mathrm{free}}$; here we make the construction concrete.
+
+\begin{definition}[Configuration Space]\label{def:robotics_cspace}
+  The \textbf{configuration space} $\mathcal{C}$ of a robot is the set of
+  all its configurations (Definition~\ref{def:robotics_dof}); its dimension
+  is the number of DOF. The robot is a point in $\mathcal{C}$, and the
+  workspace obstacles induce the \textbf{obstacle region}
+  $\mathcal{C}_{\mathrm{obs}}$ of configurations at which the robot
+  intersects an obstacle. The \textbf{free configuration space} is
+  $\mathcal{C}_{\mathrm{free}} = \mathcal{C}\setminus
+  \mathcal{C}_{\mathrm{obs}}$.
+\end{definition}
+
+For a robot that only translates, the C-obstacle construction is exactly a
+Minkowski sum \cite{berg2008,lozanoperez1983}.
+
+\begin{theorem}[C-Obstacles for Translating Robots]\label{thm:robotics_cobs_minkowski}
+  Let $R\subseteq\mathcal{W}$ be the robot at the reference configuration
+  and let $O$ be a workspace obstacle. For a robot translating by the vector
+  $t$, the set of colliding translations is the Minkowski sum
+  \[
+    \mathcal{C}_{\mathrm{obs}} = O \oplus (-R)
+    = \{\, o - r : o \in O,\; r \in R \,\}.
+  \]
+\end{theorem}
+
+\begin{proof}
+  The robot at translation $t$ occupies $R + t$. It collides exactly when
+  $(R+t)\cap O\neq\emptyset$, i.e., when $t = o - r$ for some $o\in O$ and
+  $r\in R$, which is precisely $t \in O \oplus (-R)$.
+\end{proof}
+
+Thus a finite-sized robot becomes a point while the obstacles are inflated
+by the robot's shape; for a disk of radius $\rho$ the C-obstacle is the
+$2\rho$-offset of the obstacle (Section~\ref{sec:minkowski_sums},
+Chapter~\ref{ch:enclosure_convex_distance}). The cost is governed by the
+complexity of Minkowski sums.
+
+\begin{theorem}[Minkowski Sum Complexity]\label{thm:robotics_minkowski_complexity}
+  The Minkowski sum of two convex polygons with $n$ and $m$ vertices is a
+  convex polygon with at most $n+m$ vertices, computable in $O(n+m)$ time
+  by merging the edge lists by angle \cite{berg2008}. For general simple
+  polygons the sum can have $\Theta(n^2 m^2)$ vertices in the worst case;
+  constructing it robustly needs the arrangement machinery of
+  Chapter~\ref{ch:envelopes} \cite{halperin2004}.
+\end{theorem}
+
+\begin{example}[Rectangular Robot]\label{exa:robotics_rectangular_robot}
+  A rectangle of width $w$ and height $h$ moving among polygonal obstacles
+  has as C-obstacles the obstacles convolved with the reflected rectangle:
+  each polygon grows by $w/2$ horizontally and $h/2$ vertically, with new
+  convex vertices at the corners. The width of the widest corridor the
+  robot can pass through is then read off the inflated geometry directly,
+  the classical question answered by Section~\ref{sec:minkowski_sums}.
+\end{example}
+
+A rotating robot is harder. Fixing the orientation $\theta$ leaves only
+translations, so the slice of $\mathcal{C}_{\mathrm{obs}}$ at height
+$\theta$ is $O \oplus (-R(\theta))$; in $\mathcal{C}=\mathbb{R}^2\times S^1$
+the boundary sweeps an algebraic surface made of segments and circular
+arcs. Exact planning in this space is the piano mover's problem
+\cite{latombe1991,sharir1995}. For a robot arm the configuration space is a
+torus: an $n$-link planar arm has $\mathcal{C} = S^1\times\cdots\times S^1$,
+and each workspace obstacle sweeps out joint-space regions
+(Chapter~\ref{ch:motion_planning}, Section~\ref{sec:configuration_obstacles}).
+
+\begin{remark}\label{rem:robotics_cspace_inflation}
+  Any clearance requirement is absorbed by inflating every obstacle by the
+  required margin before building $\mathcal{C}_{\mathrm{obs}}$. Exact
+  construction is feasible only in low dimensions; high-dimensional
+  configuration spaces are sampled instead (Section~\ref{sec:robotics_path_planning}).
+\end{remark}
+
+\index{configuration space}\index{Minkowski sum}\index{C-obstacle}
+
 \section{Path Planning}
 \label{sec:robotics_path_planning}
+
+\subsection{1. Overview}
+
+Path planning searches for a continuous path
+$\tau:[0,1]\to\mathcal{C}_{\mathrm{free}}$ from start to goal
+(Chapter~\ref{ch:motion_planning}). Two families dominate. \textbf{Exact}
+methods build a complete representation of the free space and are provably
+complete but confined to low dimensions: the visibility graph solves
+shortest paths for a point robot among polygonal obstacles
+(Section~\ref{sec:visibility_graphs}), and Voronoi-based roadmaps retract
+the free space onto maximal-clearance curves. \textbf{Sampling-based}
+methods never construct the obstacle boundary: they sample, keep the
+collision-free configurations, and connect them. The probabilistic roadmap
+(PRM) \cite{kavraki1996} answers many queries in one environment; the
+rapidly-exploring random tree (RRT) \cite{lavalle2006} answers a single
+query and generalizes to kinodynamic systems. Their geometric cores are
+nearest-neighbor, distance, and steering queries
+(Section~\ref{sec:sampling_motion_planning}), developed in
+Chapters~\ref{ch:proximity}, \ref{ch:spatial_structures}, and
+\ref{ch:enclosure_convex_distance}. Standard references are
+\cite{latombe1991,lavalle2006,choset2005}.
+
+\subsection{2. Definitions}
+
+\begin{definition}[Roadmap]\label{def:robotics_roadmap}
+  A \textbf{roadmap} is a graph embedded in $\mathcal{C}_{\mathrm{free}}$
+  whose connectedness mirrors that of the free space: every component of
+  $\mathcal{C}_{\mathrm{free}}$ meets the roadmap, whose edges lie in free
+  space. Planning reduces to connecting start and goal to the roadmap and
+  running a graph search.
+\end{definition}
+
+\begin{definition}[PRM]\label{def:robotics_prm}
+  A \textbf{probabilistic roadmap} (PRM) \cite{kavraki1996} is built by
+  sampling configurations, discarding those in $\mathcal{C}_{\mathrm{obs}}$,
+  and joining each accepted sample to its $k$ nearest neighbors by local
+  paths tested for collision; the query connects start and goal to the
+  graph and searches it.
+\end{definition}
+
+\begin{definition}[RRT]\label{def:robotics_rrt}
+  A \textbf{rapidly-exploring random tree} (RRT) \cite{lavalle2006} is a
+  tree rooted at the start, grown by sampling a configuration, finding the
+  nearest node, steering a short step toward the sample, and adding the
+  edge if it is collision-free. Occasional goal samples bias the tree
+  toward the target.
+\end{definition}
+
+\begin{definition}[Nearest-Neighbor Query]\label{def:robotics_nn}
+  A \textbf{nearest-neighbor query} asks, for a sample $q$, for the $k$
+  existing samples of minimum distance under the C-space metric (for arms,
+  typically the Euclidean norm of joint-angle differences). Sampling-based
+  planners spend most of their time on these queries.
+\end{definition}
+
+\begin{definition}[Steering]\label{def:robotics_steering}
+  A \textbf{steering function} (local planner) takes configurations $q_a,
+  q_b$ and returns a short motion from $q_a$ toward $q_b$: the straight
+  segment in $\mathcal{C}$, or a curve of the vehicle's motion family for a
+  nonholonomic robot.
+\end{definition}
+
+\subsection{3. Theory}
+
+\textbf{Exact roadmaps.} For a point robot among polygonal obstacles the
+visibility graph is a complete roadmap: every shortest path is a graph path
+(Theorem~\ref{thm:vis_shortest_path}, Section~\ref{sec:visibility_shortest_paths}),
+computed by the rotational sweep of Algorithm~\ref{alg:vis_vg_sweep}
+(Section~\ref{sec:visibility_graphs}, \cite{deberg2008}); its planning use
+dates to \cite{lozanoperez1983}. The Voronoi diagram of the obstacle
+boundaries is the second classical roadmap \cite{choset2005,okabe2000}: its
+portions inside free space retract $\mathcal{C}_{\mathrm{free}}$ onto a
+one-dimensional network of maximal-clearance paths, the planar instance of
+the medial axis (Definition~\ref{def:medial_axis}, Chapter~\ref{ch:enclosure_convex_distance}),
+built for segment obstacles as the segment Voronoi diagram
+(Section~\ref{sec:voronoi_segments}, Chapter~\ref{ch:voronoi_diagrams}).
+The higher-dimensional generalization, the generalized Voronoi graph, is
+treated in \cite{choset2005}.
+
+\textbf{Probabilistic completeness.} Sampling-based planners trade
+exactness for applicability. Under standard assumptions --- a
+positive-clearance path exists and the local planner is complete --- PRM
+and RRT are probabilistically complete.
+
+\begin{theorem}[Probabilistic Completeness]\label{thm:robotics_prm_complete}
+  If $\mathcal{C}_{\mathrm{free}}$ contains a path of positive clearance
+  and the local planner connects any two configurations by a collision-free
+  path whenever one exists, then as the number of samples $N$ grows
+  without bound the probability that the PRM roadmap connects start to goal
+  tends to one \cite{kavraki1996,latombe1991}. The RRT and its bidirectional
+  variant are probabilistically complete as well \cite{lavalle2006}.
+\end{theorem}
+
+The rate of convergence depends on the visibility properties of the free
+space: configurations that see a large fraction of the space give fast
+convergence, while \textbf{narrow passages} are the hard cases, which is
+why sampling is biased toward the medial axis or into passages. Neither
+PRM nor RRT minimizes length; the \textbf{RRT*} variant \cite{karaman2011}
+reconnects each new node to neighbors within a ball of radius
+$O((\log N/N)^{1/d})$ and rewires, making the solution
+\textbf{asymptotically optimal}.
+
+\textbf{Geometric cores.} Three geometry problems decide planner
+efficiency (Section~\ref{sec:sampling_motion_planning}). (i)
+\textbf{Nearest neighbors}: every sample triggers a $k$-NN query, inheriting
+the $O(\log N)$ expected cost of kd-trees
+(Section~\ref{sec:kd_tree}, Theorem~\ref{thm:kd_nn_complexity},
+Chapter~\ref{ch:proximity}) or the approximate structures of
+Section~\ref{sec:highdim_nearest_neighbor} in very high dimension.
+(ii) \textbf{Distance queries}: local paths are validated by the
+convex-distance machinery of Section~\ref{sec:convexint_distance}
+(Chapter~\ref{ch:convex_intersection}) and the two-phase pipeline of
+Section~\ref{sec:robotics_collision}. (iii) \textbf{Steering}: the local
+path between joint configurations is the straight segment in
+$\mathcal{C}$, i.e., simultaneous interpolation of the joint angles,
+subdivided into collision-test steps.
+
+\subsection{4. Pseudocode}
+
+\begin{algorithm}[htbp]
+\caption{PRM Construction and Query}
+\label{alg:robotics_prm}
+\begin{algorithmic}[1]
+\Require A configuration space $\mathcal{C}$, a collision test, a local planner, sample count $N$, neighbor count $k$.
+\Ensure A roadmap $G$ and a query routine connecting start/goal pairs.
+\Function{PRM\_Construction}{$\mathcal{C}$, $N$, $k$}
+  \State $V \gets \emptyset$; $E \gets \emptyset$
+  \For{$i = 1$ to $N$}
+    \State sample $q$ uniformly from $\mathcal{C}$
+    \If{$q$ is collision-free}
+      \State $V \gets V \cup \{q\}$
+      \State $N_q \gets$ the $k$ nearest neighbors of $q$ in $V$ (kd-tree query)
+      \For{$p \in N_q$}
+        \If{the local path from $p$ to $q$ is collision-free}
+          \State $E \gets E \cup \{(p,q)\}$
+        \EndIf
+      \EndFor
+    \EndIf
+  \EndFor
+  \State \Return $G=(V,E)$
+\EndFunction
+\Function{PRM\_Query}{$G$, $q_{\mathrm{start}}$, $q_{\mathrm{goal}}$}
+  \State connect $q_{\mathrm{start}}$ and $q_{\mathrm{goal}}$ to $G$ by local planning
+  \State \Return the shortest start--goal path in $G$ (Dijkstra or A*)
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[htbp]
+\caption{RRT Single-Query Growth}
+\label{alg:robotics_rrt}
+\begin{algorithmic}[1]
+\Require A start $q_{\mathrm{start}}$, a goal region $\mathcal{G}$, a collision test, step size $\Delta$, iteration limit $N$.
+\Ensure A tree $T$ rooted at $q_{\mathrm{start}}$ reaching $\mathcal{G}$.
+\Function{RRT}{$q_{\mathrm{start}}$, $\mathcal{G}$, $N$, $\Delta$}
+  \State $T \gets$ tree with root $q_{\mathrm{start}}$
+  \For{$i = 1$ to $N$}
+    \State $q_{\mathrm{rand}} \gets$ uniform sample of $\mathcal{C}$; with small probability set $q_{\mathrm{rand}} \gets$ a point of $\mathcal{G}$
+    \State $q_{\mathrm{near}} \gets$ nearest node of $T$ to $q_{\mathrm{rand}}$ (kd-tree query)
+    \State $q_{\mathrm{new}} \gets$ the point of the segment $q_{\mathrm{near}} \to q_{\mathrm{rand}}$ at distance $\Delta$ from $q_{\mathrm{near}}$
+    \If{the segment from $q_{\mathrm{near}}$ to $q_{\mathrm{new}}$ is collision-free}
+      \State add $q_{\mathrm{new}}$ and the edge to $T$
+      \If{$q_{\mathrm{new}} \in \mathcal{G}$} \State \Return $T$ \EndIf
+    \EndIf
+  \EndFor
+  \State \Return $T$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+RRT* inserts one extra step after adding $q_{\mathrm{new}}$: it tests all
+nodes within the asymptotically optimal radius
+$O((\log N/N)^{1/d})$ and rewires the tree to shortest paths through
+$q_{\mathrm{new}}$ \cite{karaman2011}.
+
+\subsection{5. Parameter Selection}
+
+\begin{itemize}
+\item \textbf{Samples and neighbors (PRM)}: thousands of samples with
+  $k\approx 10$--$20$ work broadly; narrow passages demand far more, and
+  nonuniform sampling (denser near obstacle boundaries or the medial axis)
+  fixes known pathologies.
+\item \textbf{Step size (RRT)}: $\Delta$ small enough that the segment is
+  essentially clearance-conservative, large enough to make progress; a
+  small fraction of the C-space diameter is typical.
+\item \textbf{Goal bias}: sampling the goal with probability $2$--$5\%$
+  guides the tree without starving exploration.
+\item \textbf{Collision resolution}: subdivide local paths so consecutive
+  test configurations are separated by less than the safety margin;
+  validating only endpoints is a classic bug
+  (Section~\ref{sec:motion_planning_validation}). After planning,
+  re-validate the whole path independently and smooth it only with
+  collision tests after every modification.
+\end{itemize}
+
+\subsection{6. Complexity}
+
+\begin{itemize}
+\item \textbf{Visibility graph}: $O(n^2\log n)$ to build for $n$ obstacle
+  vertices (Section~\ref{sec:visibility_graphs}); the query is a Dijkstra
+  run on $O(n^2)$ edges.
+\item \textbf{Voronoi roadmap}: the segment Voronoi diagram has $O(n)$
+  complexity and is built in $O(n\log n)$ time (Section~\ref{sec:voronoi_segments}).
+\item \textbf{PRM}: $N$ samples and $kN$ candidate edges with kd-tree
+  neighbor queries at $O(\log N)$ each, for $O(kN\log N)$ plus the
+  collision checks (Section~\ref{sec:proximity_queries}).
+\item \textbf{RRT}: $N$ iterations, each a $O(\log N)$ nearest-neighbor
+  query and $O(1)$ local tests, for $O(N\log N)$ plus collision cost.
+  RRT* preserves this profile: the rewire radius keeps the expected number
+  of candidates bounded \cite{karaman2011}.
+\end{itemize}
+
+\subsection{7. Usages}
+
+\begin{itemize}
+\item \textbf{Robot arms}: PRM is the workhorse of high-dimensional arm
+  planning \cite{kavraki1996} (Section~\ref{sec:robotics_manipulation}).
+\item \textbf{Autonomous vehicles}: RRTs plan in the car's full state
+  space, and RRT* gives asymptotic optimality \cite{karaman2011}.
+\item \textbf{Multiple robots}: the joint configuration space is planned
+  centrally or, with priority schemes, one robot at a time \cite{lavalle2006}.
+\item \textbf{Animation and games}: Voronoi and visibility roadmaps become
+  navigation meshes for crowds (Section~\ref{sec:visibility_applications}).
+\end{itemize}
+
+\subsection{8. Testing Methods and Edge Cases}
+
+\begin{itemize}
+\item \textbf{Exact oracle}: in 2D compare sampling-based solutions against
+  the exact visibility-graph shortest path
+  (Section~\ref{sec:visibility_shortest_paths}): the sampled path may be
+  longer but must be feasible.
+\item \textbf{Path validation}: recheck every returned path by dense
+  collision sampling (Section~\ref{sec:motion_planning_validation}); the
+  planner must never report a path that fails validation.
+\item \textbf{Completeness statistics}: run many trials; the success rate
+  must approach one as $N$ grows, and failures must be clean.
+\item \textbf{Narrow passages}: verify that medial-axis-biased sampling
+  succeeds where uniform sampling stalls; test joint-limit boundaries where
+  the C-space metric is not a plain Euclidean norm.
+\end{itemize}
+
+\subsection{9. References}
+
+The configuration-space formulation is Lozano-Perez \cite{lozanoperez1983};
+exact planning theory is in \cite{latombe1991,sharir1995}; PRM is due to
+Kavraki et al.\ \cite{kavraki1996}; RRT and its analysis to
+\cite{lavalle2006}; asymptotic optimality to Karaman and Frazzoli
+\cite{karaman2011}; and \cite{choset2005} surveys the field together with
+implementations. The visibility and Voronoi roadmaps are treated in
+Chapters~\ref{ch:visibility} and \ref{ch:voronoi_diagrams}, and the data
+structures in Chapters~\ref{ch:proximity} and \ref{ch:spatial_structures}.
+
+\index{path planning}\index{probabilistic roadmap}\index{rapidly-exploring random tree}
+\index{probabilistic completeness}\index{steering}
 
 \section{Sensor Geometry}
 \label{sec:robotics_sensors}
 
+A robot perceives its environment through sensors that measure geometry.
+\textbf{Range sensors}\index{range sensing} --- laser rangefinders, LiDAR,
+time-of-flight and structured-light cameras, and sonar --- return, along a
+known ray from the sensor origin, the distance to the first surface hit.
+
+\begin{definition}[Range Scan]\label{def:robotics_range_scan}
+  A \textbf{range scan} of a planar sensor is a set of measurements
+  $\{(\phi_i, d_i)\}$, with $\phi_i$ the ray direction and $d_i$ the
+  measured distance, together with the sensor pose. The scan is the point
+  set $p_i = s + d_i(\cos\phi_i, \sin\phi_i)$ in the sensor frame; rays
+  with no return are discarded or marked as maximum-range readings.
+\end{definition}
+
+\begin{definition}[Point Cloud]\label{def:robotics_point_cloud}
+  A \textbf{point cloud} is the unordered set of 3D points obtained by
+  fusing range scans (scanning LiDAR, depth camera, or multiple views): an
+  unorganized finite sample of the surfaces seen, in the sensor frame.
+\end{definition}
+
+Three geometric ideas organize sensing. First, the region a planar sensor
+sees is exactly its \textbf{visibility polygon}
+(Chapter~\ref{ch:visibility}, Definition~\ref{def:vis_visibility_polygon},
+Section~\ref{sec:visibility_polygons}): occlusion, windows, and
+``first-surface-hit'' behavior are precisely the subject of
+Section~\ref{sec:visibility_problems}. Second, a scan is a set of rays, so
+its interaction with a geometric map is ray-shooting and
+segment-intersection (Chapters~\ref{ch:segment_intersection},
+\ref{ch:envelopes}). Third, a point cloud is a point set in
+$\mathbb{R}^3$, so the toolbox of Chapter~\ref{ch:proximity}
+(Section~\ref{sec:proximity_queries}), Chapter~\ref{ch:spatial_structures}
+(Section~\ref{sec:kd_tree}), and Chapter~\ref{ch:geometry_data_ml}
+(Definition~\ref{def:data_ml_pointcloud}) applies unchanged. Range data are
+noisy and partially occluded; the algorithms that consume scans are the
+subject of Chapter~\ref{ch:shape_reconstruction}, and the classical
+sensor-geometry treatments are \cite{latombe1991,choset2005}.
+
+\index{range sensing}\index{point cloud}\index{LiDAR}
+
 \section{Localization}
 \label{sec:robotics_localization}
+
+\textbf{Localization}\index{localization} determines the robot's
+\textbf{pose} --- position and orientation --- from sensor measurements,
+given a map. It is the geometric inverse of sensing: the sensor sees the
+map, and the robot decides where it would see exactly that.
+
+\begin{definition}[Pose]\label{def:robotics_pose}
+  The \textbf{pose} of a rigid body in the plane is
+  $q=(x,y,\theta)\in SE(2)$: two translations and an orientation. For a
+  sensor, the pose is the rigid map $p_{\mathrm{world}} = R\,p_{\mathrm{sensor}} + t$
+  carrying sensor-frame points into the map frame.
+\end{definition}
+
+The workhorse geometric algorithm is \textbf{iterative closest point}
+(ICP) \cite{besl1992}, which aligns two point sets by alternating a
+nearest-neighbor matching step with a rigid-registration step.
+
+\begin{definition}[ICP]\label{def:robotics_icp}
+  Given point sets $P$ (the current scan) and $Q$ (the map), the
+  \textbf{iterative closest point} algorithm iterates: (i) match each
+  $p_i\in P$ to its nearest neighbor $q_i$ in $Q$ under the current rigid
+  transform; (ii) compute the rigid motion $(R,t)$ minimizing
+  $\sum_i \lVert R p_i + t - q_i \rVert^2$; (iii) apply it and repeat until
+  the motion is small. It converges to a local minimum
+  (Section~\ref{sec:icp_registration},
+  Theorem~\ref{thm:icp_convergence}, Algorithm~\ref{alg:icp},
+  Chapter~\ref{ch:geometric_matching}).
+\end{definition}
+
+The geometric core of ICP is the nearest-neighbor query: step (i) is a
+sequence of nearest-neighbor searches in the map's point cloud, sped by
+the kd-trees of Section~\ref{sec:kd_tree} and the structures of
+Chapter~\ref{ch:proximity}. Step (ii) is the closed-form rigid
+registration solved from the cross-covariance of the matched pairs
+(Section~\ref{sec:matching_icp}). Two refinements are standard:
+\textbf{point-to-plane} ICP minimizes distance along map surface normals
+for faster convergence on scan-like data, and \textbf{outlier rejection}
+(thresholding match distances or trimming the worst matches) keeps a few
+spurious measurements from dragging the alignment. Range-based
+localization also proceeds by direct geometry: given landmarks and measured
+distances, the position is the intersection of circles (plane) or spheres
+(space), resolved by a third measurement --- \textbf{trilateration}
+\index{trilateration}. Grid-based and particle (Monte Carlo) localization
+maintain a distribution over poses with scan matching as the measurement
+model; implementations and failure modes are in \cite{choset2005,lavalle2006}.
+
+\index{ICP}\index{pose}\index{nearest neighbor}
 
 \section{Mapping}
 \label{sec:robotics_mapping}
 
+\textbf{Mapping}\index{mapping} turns sensor measurements into a
+representation of the workspace that planning can use. The two dominant
+representations are grids and surfaces, and both are computational
+geometry.
+
+\begin{definition}[Occupancy Grid]\label{def:robotics_occupancy_grid}
+  An \textbf{occupancy grid} partitions the workspace into cells (a
+  uniform grid, quadtree, or octree; Chapters~\ref{ch:spatial_structures},
+  \ref{ch:voxel_geometry}), each storing the probability that it is
+  occupied. A range measurement updates the cells along its ray: cells
+  between the sensor and the hit gain free evidence, the hit cell gains
+  occupied evidence, and updates accumulate in log-odds form.
+\end{definition}
+
+Ray updates are the geometric inner loop: each scan ray traverses the grid
+by the ray-casting / DDA walk of Chapter~\ref{ch:applications_graphics}.
+The result is a bitmap of free space that connects to the rest of the book
+immediately. The \textbf{distance transform} of the occupied cells
+(Definition~\ref{def:distance_transform}, Section~\ref{sec:distance_map})
+and the \textbf{signed distance field}
+(Definition~\ref{def:sdf}, Section~\ref{sec:sdf_voxel}) give every cell its
+distance to the nearest obstacle --- exactly the clearance field a planner
+needs to inflate obstacles by the robot's footprint
+(Section~\ref{sec:robotics_configuration_spaces}) and to steer a
+gradient-based controller away from walls. Cells where distance is locally
+maximal trace the \textbf{medial axis}
+(Definition~\ref{def:medial_axis}, Section~\ref{sec:medial_axis},
+Chapter~\ref{ch:enclosure_convex_distance}) of the free space, the
+structure behind Voronoi roadmaps (Chapter~\ref{ch:voronoi_diagrams},
+Section~\ref{sec:voronoi_diagram}).
+
+For surface maps the robot aligns scans by ICP
+(Section~\ref{sec:robotics_localization}) and fuses the point clouds into
+a mesh with the reconstruction algorithms of Chapter~\ref{ch:shape_reconstruction}
+--- Poisson reconstruction (Section~\ref{sec:shape_poisson_reconstruction}),
+alpha shapes and ball pivoting (Section~\ref{sec:alpha_shapes},
+Definition~\ref{def:alpha_shape}, Algorithm~\ref{alg:ball_pivoting}), and
+the level-set methods of Section~\ref{sec:shape_reconstruction_point_clouds}
+--- tessellated for collision queries by the voxel-to-mesh and
+marching-cubes pipelines of Chapter~\ref{ch:voxel_geometry}
+(Definition~\ref{def:marching_cubes}).
+
+\begin{remark}\label{rem:robotics_mapping_resolution}
+  Grid resolution trades memory and update cost against fidelity; a
+  multi-resolution representation (coarse grid for planning, fine grid or
+  surface mesh for collision) is the standard compromise and is precisely
+  the data-structure question of Chapters~\ref{ch:spatial_structures} and
+  \ref{ch:voxel_geometry}.
+\end{remark}
+
+\index{occupancy grid}\index{distance transform}\index{signed distance field}
+
 \section{SLAM and Geometric Structures}
 \label{sec:robotics_slam}
+
+\textbf{Simultaneous localization and mapping} (SLAM)\index{SLAM} jointly
+estimates the robot's trajectory and the map from controls and
+measurements: a chicken-and-egg problem, since an accurate map localizes
+the robot but building the map requires knowing where the robot was. The
+classical solutions --- EKF-SLAM, graph SLAM, particle-filter SLAM
+\cite{choset2005} --- rest on a handful of geometric data structures
+developed in this book:
+
+\begin{itemize}
+  \item \textbf{Nearest-neighbor queries} for scan matching and data
+    association: every observation must be matched to the map or a previous
+    observation, a nearest-neighbor search in the map's point set made
+    sublinear by kd-trees (Chapters~\ref{ch:spatial_structures},
+    \ref{ch:proximity}; Section~\ref{sec:kd_tree},
+    Theorem~\ref{thm:kd_nn_complexity}) or, for high-dimensional
+    descriptors, Section~\ref{sec:highdim_nearest_neighbor}
+    (Chapter~\ref{ch:high_dimensional}).
+  \item \textbf{Point location}: placing a measurement in the map, or
+    asking which region contains the robot, is the point location problem
+    of Chapter~\ref{ch:point_location} (Sections~\ref{sec:pointloc_problem},
+    \ref{sec:pointloc_trapezoidal}); triangulation walking
+    (Section~\ref{sec:pointloc_triangulations}) is the practical 2D
+    workhorse.
+  \item \textbf{ICP alignment}: loop closure --- revisiting a place --- is
+    detected by nearest-neighbor search between current scan and stored
+    submap, then refined by ICP (Section~\ref{sec:robotics_localization});
+    a consistent alignment corrects the whole trajectory.
+  \item \textbf{Range searching}: ``which landmarks lie in this region'' is
+    the orthogonal range searching of Chapter~\ref{ch:range_searching}.
+\end{itemize}
+
+The geometric view makes SLAM's failure modes precise: data association
+fails exactly when nearest-neighbor queries are ambiguous (a featureless
+corridor), loop closure is only as good as the ICP alignment, and map
+quality is bounded by the resolution choices of
+Section~\ref{sec:robotics_mapping}. The algorithmic foundations are
+surveyed in \cite{choset2005,lavalle2006}; a compact end-to-end
+implementation is the project of Section~\ref{sec:robotics_project}.
+
+\index{SLAM}\index{loop closure}\index{data association}
 
 \section{Manipulation Planning}
 \label{sec:robotics_manipulation}
 
+\textbf{Manipulation}\index{manipulation planning} plans motions for robot
+arms: moving links, reaching, grasping, transporting, and feeding. Its
+geometry is the geometry of articulated chains
+(Section~\ref{sec:robotics_robot_geometry}). An arm's configuration is a
+vector of joint angles $q=(\theta_1,\dots,\theta_n)$ on the $n$-torus
+$S^1\times\cdots\times S^1$, and each workspace obstacle sweeps a region of
+that torus (Chapter~\ref{ch:motion_planning},
+Section~\ref{sec:configuration_obstacles}).
+
+\begin{example}[Two-Link Planar Arm]\label{exa:robotics_two_link_arm}
+  A planar arm with two revolute joints has
+  $q=(\theta_1,\theta_2)\in S^1\times S^1$, a torus, and forward
+  kinematics
+  \[
+    (x,y) = \bigl( L_1\cos\theta_1 + L_2\cos(\theta_1+\theta_2),\,
+    L_1\sin\theta_1 + L_2\sin(\theta_1+\theta_2) \bigr).
+  \]
+  A workspace obstacle appears in the torus as a thin band: fixing the
+  first joint, the second link can collide only while $\theta_2$ ranges
+  over an interval. A three-link arm adds one dimension and its
+  C-obstacles are still tractable; this is the boundary of the
+  low-dimensional cases for which exact planning is practical
+  (Section~\ref{sec:exact_motion_planning}).
+\end{example}
+
+For six or more DOF the exact C-space is out of reach and the
+sampling-based planners of Section~\ref{sec:robotics_path_planning} take
+over: PRM was demonstrated exactly on arm planning in \cite{kavraki1996},
+and its query phase is the standard manipulation pipeline. Collision
+checking in the loop is the two-phase pipeline of
+Section~\ref{sec:robotics_collision}, now including self-collision between
+links. Grasping adds contact geometry: a \textbf{grasp} is a set of
+contacts between gripper and object, and a \textbf{force-closure} grasp
+immobilizes the object against arbitrary wrenches; reachability of a grasp
+is a planning query and its feasibility is verified by the contact tests of
+Section~\ref{sec:robotics_collision}. Part \textbf{feeding and
+orientation} is pure geometry at industrial scale: vibratory feeders orient
+parts by filtering their configurations, and the design of the filtering
+primitives --- traps, blades, fences --- is a configuration-space
+computation in which a posed part must be made to fall only in desired
+orientations. In \cite{goemans2006} blades are a one-parameter family of
+geometric primitives, and the design question is which parameters orient a
+given polyhedral part; the same Minkowski-sum and arrangement ideas that
+build C-spaces (Section~\ref{sec:robotics_configuration_spaces}) decide a
+filter's behavior. The classical reference for manipulation planning is
+Latombe \cite{latombe1991}; \cite{choset2005} covers the grasp and feeding
+taxonomies with the algorithmic core.
+
+\index{robot arm}\index{grasp}\index{force closure}\index{part feeding}
+
 \section{Autonomous Navigation}
 \label{sec:robotics_navigation}
+
+Autonomous navigation is motion planning for a mobile robot over a map
+\cite{latombe1991,choset2005}, split into a \textbf{global} layer that
+finds a route in the map (Section~\ref{sec:robotics_mapping}) and a
+\textbf{local} layer that follows it while reacting to unforeseen
+obstacles. The global layer reuses every roadmap of
+Section~\ref{sec:robotics_path_planning}. In polygonal environments the
+visibility graph (Chapter~\ref{ch:visibility}, Section~\ref{sec:visibility_graphs},
+Definition~\ref{def:vis_vg}) gives exact shortest routes
+(Section~\ref{sec:visibility_shortest_paths},
+Theorem~\ref{thm:vis_shortest_path}), and its reduced form --- bitangents
+between reflex vertices --- is the classical
+\textbf{navigation mesh}\index{navigation mesh} of games and robotics
+(Section~\ref{sec:visibility_applications}). The Voronoi roadmap gives
+maximal-clearance routes that keep the robot far from walls, the safer
+choice under uncertain localization (Section~\ref{sec:robotics_path_planning}).
+The search is the graph search of Chapter~\ref{ch:distance_paths} ---
+Dijkstra \cite{dijkstra1959} or A* \cite{hart1968} --- and replanning in
+changing maps uses the incremental structures of
+Chapter~\ref{ch:dynamic_kinetic_geometry}.
+
+The local layer is reactive. \textbf{Bug algorithms} alternate heading
+straight toward the goal with following an obstacle boundary, their
+correctness resting on the point-in-polygon and ray-shooting primitives of
+Chapters~\ref{ch:point_location} and \ref{ch:segment_intersection}.
+\textbf{Potential-field} and gradient controllers move down the gradient of
+an attractive goal field plus a repulsive obstacle field, the latter best
+computed once as the signed distance field of the map
+(Section~\ref{sec:robotics_mapping}), whose gradient points away from the
+nearest obstacle. Routes are continuously checked with the collision
+pipeline of Section~\ref{sec:robotics_collision}, and deviations trigger
+local replanning; the nonholonomic structure of wheeled robots
+(Example~\ref{exa:robotics_dof_mobile}) enters through the steering
+function of Definition~\ref{def:robotics_steering}. The navigation loop
+ties the chapter together: map, localize, plan, verify --- the subject of
+the case study below.
+
+\index{navigation}\index{navigation mesh}\index{potential field}\index{A*}
 
 \section{Case Study: Mobile-Robot Planning}
 \label{sec:robotics_case_study}
 
+We assemble the chapter around a concrete system: a differential-drive
+robot with a rectangular footprint navigating a polygonal room, carrying a
+planar laser scanner. The pipeline uses every geometric structure of this
+chapter and of the theory chapters it cites.
+
+\begin{enumerate}
+  \item \textbf{Robot and world model.} The footprint is a convex polygon
+    $R$ and the room is a set of polygonal obstacles
+    (Section~\ref{sec:robotics_robot_geometry}); all geometry is carried
+    exactly with the predicates of Chapter~\ref{ch:geometric_predicates}.
+  \item \textbf{Configuration space.} Because the robot translates and
+    rotates, planning happens in $\mathcal{C} = \mathbb{R}^2\times S^1$.
+    In the slice at the current heading, each obstacle inflates to
+    $O\oplus(-R)$ (Theorem~\ref{thm:robotics_cobs_minkowski},
+    Section~\ref{sec:robotics_configuration_spaces}); sampling-based
+    planners never build this slice and check collisions by query instead
+    (Step 4).
+  \item \textbf{Map and clearance.} The room is discretized into an
+    occupancy grid (Section~\ref{sec:robotics_mapping}), whose distance
+    transform (Definition~\ref{def:distance_transform}) gives every cell
+    its clearance, so obstacle inflation and gradient steering are lookups
+    in a precomputed field.
+  \item \textbf{Planner.} A visibility-graph roadmap is built for the
+    C-space slice (Algorithm~\ref{alg:vis_vg_sweep},
+    Section~\ref{sec:visibility_graphs}) for exact 2D scenes; a PRM
+    (Algorithm~\ref{alg:robotics_prm}) or RRT (Algorithm~\ref{alg:robotics_rrt})
+    handles general headings and dynamic scenes
+    (Section~\ref{sec:robotics_path_planning}). The query is Dijkstra or
+    A* (Chapter~\ref{ch:distance_paths}).
+  \item \textbf{Collision validation.} Every roadmap edge and returned
+    path is re-validated by Algorithm~\ref{alg:robotics_collision}:
+    bounding-volume pruning, then GJK distance
+    (Algorithm~\ref{alg:robotics_gjk}, Section~\ref{sec:convexint_gjk}),
+    with a safety margin equal to the localization uncertainty
+    (Section~\ref{sec:robotics_collision}).
+  \item \textbf{Localization.} Each cycle, the laser scan
+    (Section~\ref{sec:robotics_sensors}) is aligned to the map by ICP
+    (Definition~\ref{def:robotics_icp}, Algorithm~\ref{alg:icp}), using a
+    kd-tree over the map's features for the nearest-neighbor step
+    (Section~\ref{sec:kd_tree}); the aligned pose is the current estimate
+    (Section~\ref{sec:robotics_localization}).
+  \item \textbf{Execution.} The route is followed with a gradient
+    controller over the signed distance field, re-planned whenever the
+    validated path is blocked, and the map is updated online from new scans
+    (Section~\ref{sec:robotics_navigation}).
+\end{enumerate}
+
+\begin{remark}\label{rem:robotics_case_study_loop}
+  The loop is closed in both directions: planning needs the map, the map is
+  built from scans, the scans are geo-referenced by localization, and
+  localization needs a map --- the SLAM structure of
+  Section~\ref{sec:robotics_slam}. The loop runs because every step is a
+  fast geometric query on a preprocessed structure.
+\end{remark}
+
+A complete implementation plan with test harnesses for exactly this stack
+is the graduate project of Section~\ref{sec:app_projects_robot}; the
+collision-testing component is the project of
+Section~\ref{sec:app_projects_collision}.
+
+\index{mobile robot}
+
 \section{Project}
 \label{sec:robotics_project}
+
+Build a 2D mobile-robot planning stack and demonstrate it end to end on a
+cluttered polygonal scene with a robot footprint of your choice. The
+project composes Sections~\ref{sec:robotics_robot_geometry}--\ref{sec:robotics_navigation}
+of this chapter with the implementation guidance of \cite{choset2005} and
+the library notes of Section~\ref{sec:app_soft_cgal}.
+
+\begin{enumerate}
+  \item \textbf{Geometry kernel.} Implement an exact 2D kernel over
+    rational coordinates (Chapter~\ref{ch:geometric_predicates}): point,
+    segment, polygon, orientation and incircle predicates, polygon
+    intersection.
+  \item \textbf{Configuration space.} Implement Minkowski sums of convex
+    polygons (Theorem~\ref{thm:robotics_cobs_minkowski},
+    Section~\ref{sec:minkowski_sums}), verify the complexity claims of
+    Theorem~\ref{thm:robotics_minkowski_complexity}, and build and visualize
+    the C-obstacle of a convex footprint.
+  \item \textbf{Collision detection.} Implement the pipeline of
+    Section~\ref{sec:robotics_collision}: AABB hierarchies and GJK distance
+    with support functions, plus EPA penetration depth; validate against
+    brute force as in Subsection 8.
+  \item \textbf{Planners.} Implement PRM (Algorithm~\ref{alg:robotics_prm})
+    and RRT (Algorithm~\ref{alg:robotics_rrt}) with a kd-tree for
+    nearest-neighbor queries (Section~\ref{sec:kd_tree}), and compare
+    against the exact visibility-graph planner
+    (Algorithm~\ref{alg:vis_vg_sweep}) on correctness, path length, and
+    success statistics (Subsection 8 of Section~\ref{sec:robotics_path_planning}).
+  \item \textbf{Perception.} Synthesize laser scans
+    (Section~\ref{sec:robotics_sensors}), implement ICP scan matching
+    (Definition~\ref{def:robotics_icp}) with kd-tree neighbors and outlier
+    rejection, and build an occupancy grid with distance transform from the
+    scans (Section~\ref{sec:robotics_mapping}).
+  \item \textbf{Integration.} Close the loop of the case study
+    (Section~\ref{sec:robotics_case_study}): localize, plan, validate,
+    execute; measure time per cycle and validate the final path by
+    re-checking every point against the collision pipeline.
+\end{enumerate}
+
+Deliverables follow the book's conventions: working code with tests
+(Section~\ref{sec:app_impl_testing}), a written report on the design
+choices (margin, sampling parameters, grid resolution), and a rendered
+figure of the planned path, the C-space, and the map. The project is the
+robotics capstone of Section~\ref{sec:app_projects_robot}, extended here
+with the perception loop.

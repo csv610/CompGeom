@@ -1,4 +1,48 @@
 \chapter{Selected Solutions and Hints}
 \label{app:solutions}
 
-% Stub: outline only; content to be written.
+These are selected solution sketches, not replacements for proofs. A complete
+solution should state its input model, degeneracy convention, and complexity.
+
+\section*{Core Algorithm Hints}
+\begin{description}
+  \item[Convex hull.] Maintain the invariant that the stack is a
+    counter-clockwise convex chain. Pop while the last turn is non-left;
+    decide whether collinear boundary points are retained before coding.
+  \item[Segment sweep.] The event queue and status structure must use the same
+    exact ordering predicate. Coalesce equal events before changing the
+    status structure.
+  \item[Delaunay.] An edge is locally legal exactly when the opposite vertex
+    lies outside the oriented circumcircle. Flipping illegal edges preserves
+    the triangulation boundary and decreases the standard local potential.
+  \item[Point location.] Charge each failed search step to a trapezoid or
+    conflict edge that is removed from the candidate set; this gives the
+    logarithmic expected bound for randomized incremental construction.
+  \item[Mesh validity.] Check every edge's incidence, every face's orientation,
+    and every cell's positive signed volume before computing quality metrics.
+\end{description}
+
+\section*{Numerical and Topological Hints}
+\begin{description}
+  \item[Predicates.] Test signs, not approximate magnitudes. Use exact or
+    filtered arithmetic for orientation and incircle decisions, and reserve
+    tolerances for explicitly approximate measurements.
+  \item[Voronoi duality.] For a general-position planar sample,
+    $V-E+F=1$ for the bounded planar subdivision after adding the outer face;
+    boundary cells are unbounded before clipping.
+  \item[Persistence.] Sort simplices by filtration value and dimension,
+    reduce the boundary matrix over $\mathbb{Z}_2$, and pair a column's pivot
+    with the row that creates it. Equal filtration values need a deterministic
+    tie order.
+  \item[GIS overlay.] Validate the identity
+    $\operatorname{area}(A)+\operatorname{area}(B)=
+    \operatorname{area}(A\cup B)+\operatorname{area}(A\cap B)$ and test
+    shared edges separately from proper crossings.
+\end{description}
+
+\section*{Project Evaluation Rubric}
+Projects receive equal credit for correctness, robustness, analysis,
+reproducibility, and communication. A result without adversarial tests is
+incomplete even when its demo succeeds. Benchmark tables should include input
+generation, hardware, seed, warm-up policy, units, and uncertainty or
+variation across repeated runs.

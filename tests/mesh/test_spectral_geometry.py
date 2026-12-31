@@ -2,6 +2,7 @@
 
 import pytest
 import numpy as np
+pytest.importorskip("torch")
 from compgeom.kernel import Point3D
 from compgeom.mesh.surface.trimesh.trimesh import TriMesh
 from compgeom.mesh.algorithms.wave_kernel import WaveKernelSignature
@@ -32,7 +33,7 @@ def test_functional_maps(simple_mesh):
     assert len(corr) == 4
 
 def test_shape_space_spectra_init():
-    import torch
+    torch = pytest.importorskip("torch")
     net = ShapeSpaceSpectralNet(num_eigen=5)
     x = torch.randn(10, 3)
     theta = torch.randn(10, 8)

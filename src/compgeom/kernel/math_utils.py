@@ -104,6 +104,40 @@ def distance_3d(a: Point3D, b: Point3D) -> float:
     return math.dist((a.x, a.y, a.z), (b.x, b.y, b.z))
 
 
+def dist_point_to_segment(point: Point2D, start: Point2D, end: Point2D) -> float:
+    """Return the Euclidean distance from a 2-D point to a segment."""
+    dx, dy = end.x - start.x, end.y - start.y
+    length_sq = dx * dx + dy * dy
+    if length_sq <= EPSILON * EPSILON:
+        return distance(point, start)
+    t = ((point.x - start.x) * dx + (point.y - start.y) * dy) / length_sq
+    t = max(0.0, min(1.0, t))
+    return math.hypot(point.x - (start.x + t * dx), point.y - (start.y + t * dy))
+
+
+def get_circle_two_points(a: Point2D, b: Point2D) -> tuple[Point2D, float]:
+    """Return the smallest circle through two points."""
+    center = Point2D((a.x + b.x) / 2.0, (a.y + b.y) / 2.0)
+    return center, distance(a, b) / 2.0
+
+
+def get_circle_three_points(a: Point2D, b: Point2D, c: Point2D) -> tuple[Point2D, float]:
+    """Return the circumcircle through three points.
+
+    For collinear points, return the smallest circle containing all three.
+    """
+    determinant = 2.0 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y))
+    if abs(determinant) <= EPSILON:
+        candidates = [(a, b), (a, c), (b, c)]
+        p, q = max(candidates, key=lambda pair: distance(*pair))
+        return get_circle_two_points(p, q)
+    a2, b2, c2 = a.x * a.x + a.y * a.y, b.x * b.x + b.y * b.y, c.x * c.x + c.y * c.y
+    ux = (a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / determinant
+    uy = (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / determinant
+    center = Point2D(ux, uy)
+    return center, distance(center, a)
+
+
 def signed_area_twice(polygon: List[Point2D]) -> float:
     """Calculates twice the signed area of a polygon.
 
@@ -229,6 +263,9 @@ __all__ = [
     "cross_product",
     "distance",
     "distance_3d",
+    "dist_point_to_segment",
+    "get_circle_two_points",
+    "get_circle_three_points",
     "dot_product",
     "length",
     "length_sq",

@@ -56,6 +56,8 @@ A Python library and command-line suite for geometric modeling, mesh processing,
    - Mesh Topology Transfer (Harmonic Mapping)
    - Spectral Geometry (HKS, WKS, Diffusion Distance)
    - Stochastic PDE Solvers (Walk on Spheres/Stars)
+   - Mesh Graph Construction (`build_vertex_vertex_graph`, `build_dual_graph`)
+   - Spanning Trees & Graph Traversal (BFS, DFS)
 10. **Volumetric Modeling**
     - Mesh Voxelization (Native & OpenVDB)
     - Filtered Tetrahedral Meshing (Generalized Winding Number)
@@ -287,6 +289,26 @@ dist = SpectralGeometry.compute_diffusion_distance(mesh, 0, 100, t=1.0)
 
 # Get 10-dimensional diffusion embedding
 embedding = SpectralGeometry.compute_diffusion_embedding(mesh, t=1.0, k=10)
+```
+
+### 14. Mesh Graph & Spanning Trees
+**Objective:** Construct a dual graph from a mesh and compute its BFS spanning tree.
+
+```python
+from compgeom.algo import build_dual_graph
+
+# 1. Build the dual graph (face-face connectivity for surfaces)
+# Returns a list of MeshGraph objects (one per connected component)
+graphs = build_dual_graph(mesh)
+
+if graphs:
+    graph = graphs[0]
+    # 2. Access graph properties
+    nodes, edges = graph.nodes, graph.edges
+    
+    # 3. Compute a BFS spanning tree starting from node 0
+    # Works on both vertex-vertex and dual (face/cell) graphs
+    tree_edges = graph.bfs_tree(start_node=0)
 ```
 
 ---

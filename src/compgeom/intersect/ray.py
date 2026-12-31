@@ -2,7 +2,7 @@ from __future__ import annotations
 import math
 from typing import Tuple, Optional, List, TYPE_CHECKING
 
-from compgeom.kernel import Point2D, Point3D
+from compgeom.kernel.point import Point2D, Point3D
 
 def ray_triangle_intersect(origin: Tuple[float, float, float], direction: Tuple[float, float, float],
                          v0: Tuple[float, float, float], v1: Tuple[float, float, float], v2: Tuple[float, float, float],

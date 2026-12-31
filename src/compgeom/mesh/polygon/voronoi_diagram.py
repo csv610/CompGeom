@@ -70,6 +70,29 @@ class VoronoiDiagram:
         else:
             self.boundary = self.get_square_boundary(size=size, center=(cx, cy))
 
+        if len(points) == 2:
+            midpoint_x = (points[0].x + points[1].x) / 2.0
+            span = max_dim * 4.0
+            cells = [
+                clip_polygon(self.boundary, Point2D(midpoint_x, cy - span), Point2D(midpoint_x, cy + span)),
+                clip_polygon(self.boundary, Point2D(midpoint_x, cy + span), Point2D(midpoint_x, cy - span)),
+            ]
+            unique_vertices = []
+            vertex_to_idx = {}
+            face_indices = []
+            for cell in cells:
+                indices = []
+                for point in cell:
+                    key = (round(point.x, 8), round(point.y, 8))
+                    if key not in vertex_to_idx:
+                        vertex_to_idx[key] = len(unique_vertices)
+                        unique_vertices.append(point)
+                    indices.append(vertex_to_idx[key])
+                if indices:
+                    face_indices.append(tuple(indices))
+            self.cells = list(zip(points, cells))
+            return PolygonMesh(unique_vertices, face_indices)
+
         # 2. Compute Delaunay Triangulation (Stateful)
         mesher = IncrementalDelaunayMesher()
         mesher.triangulate(points)

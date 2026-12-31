@@ -2,7 +2,7 @@ from __future__ import annotations
 import math
 from typing import Tuple, Optional, List, TYPE_CHECKING
 
-from compgeom.kernel import Point2D, Point3D
+from compgeom.kernel.point import Point2D, Point3D
 
 def intersect_segments_2d(p1: Point2D, p2: Point2D, p3: Point2D, p4: Point2D) -> Optional[Point2D]:
     """Intersection of two 2D line segments. Returns intersection point or None."""

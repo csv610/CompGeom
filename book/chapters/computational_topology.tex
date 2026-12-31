@@ -1,14 +1,103 @@
 \chapter{Computational Topology}
 \label{ch:computational_topology}
 
-% Outline (target structure):
-%  26.1 From Geometry to Topology  26.2 Simplicial Complexes
-%  26.3 \v{C}ech Complexes  26.4 Vietoris--Rips Complexes
-%  26.5 Alpha Complexes  26.6 Homology: Computational View
-%  26.7 Boundary Matrices  26.8 Betti Numbers  26.9 Persistent Homology
-%  26.10 Persistence Diagrams  26.11 Topological Data Analysis
-%  26.12 Applications to Point Clouds  26.13 Exercises
-%  26.14 Project: Persistent Homology of Data
+This chapter connects geometric representations to topological invariants.
+Mesh validity, spectral shape analysis, and discrete exterior calculus are
+included below; the project and exercises in Appendices~\ref{app:graduate_projects}
+and~\ref{app:solutions} extend the same ideas to simplicial and filtered
+point-cloud complexes.
+
+\section{Simplicial Complexes and Homology}
+\label{sec:computational_simplicial}
+
+A simplicial complex is a collection of vertices, edges, triangles, and
+higher-dimensional simplices closed under taking faces. Its boundary operator
+$\partial_k$ maps each oriented $k$-simplex to the signed sum of its
+$(k-1)$-faces, and the identity $\partial_{k-1}\partial_k=0$ makes
+$\ker\partial_k/\operatorname{im}\partial_{k+1}$ a well-defined homology
+group. Over $\mathbb{Z}_2$, orientation signs disappear and matrix reduction
+is especially simple. The Betti number $\beta_k$ is the dimension of this
+quotient: $\beta_0$ counts connected components, $\beta_1$ independent loops,
+and $\beta_2$ enclosed voids.
+
+\begin{definition}[Vietoris--Rips Complex]
+\label{def:vr_complex}
+Given a point set $P$ and scale $r$, the Vietoris--Rips complex contains a
+$k$-simplex whenever every pair of its $k+1$ vertices is at distance at most
+$r$. It is easy to construct but can have exponentially many simplices.
+\end{definition}
+
+\begin{definition}[Alpha Complex]
+\label{def:topology_alpha_complex}
+The alpha complex is the subcomplex of the Delaunay triangulation whose
+simplices have empty circumballs of squared radius at most $\alpha$. It is
+homotopy-equivalent to the union of radius-$\sqrt{\alpha}$ balls under the
+usual general-position assumptions.
+\end{definition}
+
+\section{Boundary-Matrix Reduction}
+\label{sec:computational_boundary_reduction}
+
+For a finite complex, store one sparse boundary column for each simplex and
+order simplices by filtration value, dimension, and a deterministic index.
+The standard reduction repeatedly adds the column with the same lowest pivot
+until the pivot is unique. The resulting pivot pairs identify births and
+deaths of homology classes. A production implementation must define the
+coefficient field, equal-value tie order, duplicate-simplex policy, and
+memory limit; these choices affect reproducibility and performance.
+
+\begin{algorithm}[htbp]
+\caption{Persistent Boundary-Matrix Reduction over $\mathbb{Z}_2$}
+\label{alg:persistent_reduction}
+\begin{algorithmic}[1]
+\Require Ordered simplices and sparse boundary columns
+\Ensure Birth--death pairs
+\Function{Reduce}{$D$}
+  \State $low \gets \{\}$; $pairs \gets \{\}$
+  \For{$j \gets 1$ to number of columns}
+  \While{$D_j \ne 0$ and $\operatorname{low}(D_j)\in low$}
+      \State $i \gets \operatorname{low}(D_j)$
+      \State $D_j \gets D_j + D_{low[i]}$ \Comment{addition is XOR}
+    \EndWhile
+    \If{$D_j\ne 0$}
+      \State $low[\operatorname{low}(D_j)]\gets j$
+      \State Record the paired birth and death simplices
+    \Else
+      \State Record a class born at the filtration value of simplex $j$
+    \EndIf
+  \EndFor
+  \State \Return $pairs$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+The reduction is a correctness baseline, not always the fastest method.
+Sparse clearing, cohomology reduction, chunking, and approximate summaries
+are useful for large point clouds. Every optimization should be checked
+against the unreduced matrix on small complexes.
+
+\section{Exercises}
+\label{sec:computational_topology_exercises}
+
+\begin{enumerate}
+  \item Construct the boundary matrices of a triangle with its interior and
+    verify $\partial_1\partial_2=0$ over $\mathbb{Z}_2$ and over the integers.
+  \item Compute the Betti numbers of a cycle, a filled triangle, and the
+    boundary of a tetrahedron.
+  \item Build a small Vietoris--Rips filtration and hand-reduce its boundary
+    matrix, including a deterministic tie rule.
+  \item Compare the number of simplices in a Vietoris--Rips and alpha
+    complex for the same planar point set.
+\end{enumerate}
+
+\section{Project: Topology of a Point Cloud}
+\label{sec:computational_topology_project}
+
+Implement a filtered-complex pipeline that accepts a point cloud, constructs
+an alpha or Vietoris--Rips filtration, computes Betti numbers, and writes a
+persistence diagram. Compare the result with a trusted small-input oracle,
+test permutation invariance, and document how sampling density, noise,
+coefficients, and equal filtration values affect the output.
 
 \begingroup
 \let\chapter\section

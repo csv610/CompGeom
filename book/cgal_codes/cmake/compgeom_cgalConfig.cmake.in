@@ -1,0 +1,5 @@
+@PACKAGE_INIT@
+include(CMakeFindDependencyMacro)
+find_dependency(CGAL CONFIG REQUIRED)
+include("${CMAKE_CURRENT_LIST_DIR}/compgeom_cgalTargets.cmake")
+check_required_components(compgeom_cgal)

@@ -16,12 +16,17 @@ class GaussianSplatRenderer:
         opacities: (N, 1)
         colors: (N, 3) RGB or SH coefficients
         """
-        self.means = means
-        self.scales = scales
-        self.rotations = rotations
-        self.opacities = opacities
-        self.colors = colors
-        self.num_gaussians = means.shape[0]
+        arrays = [np.asarray(value, dtype=float) for value in
+                  (means, scales, rotations, opacities, colors)]
+        if arrays[0].ndim != 2 or arrays[0].shape[1] != 3:
+            raise ValueError("means must have shape (N, 3)")
+        n = arrays[0].shape[0]
+        expected = ((n, 3), (n, 4), (n, 1), (n, 3))
+        for value, shape, name in zip(arrays[1:], expected, ("scales", "rotations", "opacities", "colors")):
+            if value.shape != shape:
+                raise ValueError(f"{name} must have shape {shape}")
+        self.means, self.scales, self.rotations, self.opacities, self.colors = arrays
+        self.num_gaussians = n
 
     def _get_covariance_3d(self) -> np.ndarray:
         """Computes the 3D covariance matrix Sigma = R S S^T R^T."""
@@ -43,6 +48,10 @@ class GaussianSplatRenderer:
 
     def _quaternion_to_matrix(self, q: np.ndarray) -> np.ndarray:
         """Converts N quaternions to N 3x3 rotation matrices."""
+        norms = np.linalg.norm(q, axis=1, keepdims=True)
+        if np.any(norms == 0):
+            raise ValueError("rotation quaternions must be non-zero")
+        q = q / norms
         w, x, y, z = q[:, 0], q[:, 1], q[:, 2], q[:, 3]
         R = np.zeros((self.num_gaussians, 3, 3))
         R[:, 0, 0] = 1 - 2*y**2 - 2*z**2
@@ -73,26 +82,44 @@ class GaussianSplatRenderer:
         # Filter Gaussians behind the camera
         mask = means_cam[:, 2] > 0.1
         
-        # 3. Project 3D Covariance to 2D (EWA Splatting)
-        # Sigma' = J * W * Sigma * W^T * J^T
-        # Simplified for prototype: 2D isotropic projection based on distance
-        # Real version needs Jacobian J of projection
-        
-        # 4. Rasterization (Sort and Blend)
-        # Sort Gaussians by depth
-        indices = np.argsort(means_cam[mask, 2])
-        
-        image = np.zeros((height, width, 3))
-        
-        # This is extremely slow in NumPy, we'll implement a tile-based sketch
-        # or just a point-cloud-style fallback for verification.
-        return image # Placeholder for functional rasterizer
+        if width <= 0 or height <= 0:
+            raise ValueError("width and height must be positive")
+        image = np.zeros((height, width, 3), dtype=float)
+        transmittance = np.ones((height, width), dtype=float)
+        valid = mask & np.isfinite(means_ndc).all(axis=1)
+        covariance = self._get_covariance_3d()
+        # A conservative screen-space radius from the largest world-space
+        # standard deviation. This is an inexpensive, stable EWA-like proxy.
+        radii = 3.0 * np.sqrt(np.maximum(np.linalg.eigvalsh(covariance).max(axis=1), 1e-12))
+        order = np.argsort(means_cam[:, 2])
+        yy, xx = np.mgrid[0:height, 0:width]
+        for idx in order:
+            if not valid[idx] or means_cam[idx, 2] <= 0:
+                continue
+            cx = (means_ndc[idx, 0] * 0.5 + 0.5) * (width - 1)
+            cy = (1.0 - (means_ndc[idx, 1] * 0.5 + 0.5)) * (height - 1)
+            radius = max(0.5, radii[idx] / means_cam[idx, 2] * max(width, height))
+            support = (xx - cx) ** 2 + (yy - cy) ** 2 <= radius * radius
+            if not np.any(support):
+                continue
+            weight = np.exp(-((xx - cx) ** 2 + (yy - cy) ** 2) / (2.0 * radius * radius))
+            alpha = np.clip(self.opacities[idx, 0] * weight, 0.0, 1.0) * support
+            contribution = transmittance * alpha
+            image += contribution[..., None] * np.clip(self.colors[idx], 0.0, 1.0)
+            transmittance *= 1.0 - alpha
+        return np.clip(image, 0.0, 1.0)
 
 class GaussianSplatOptimizer:
     """
     Optimizes Gaussian parameters using Gradient Descent.
     """
     def step(self, renderer: GaussianSplatRenderer, target_image: np.ndarray):
-        # In a full Torch version, we'd use autograd.
-        # In NumPy, we would need to implement the Jacobian of the rasterizer.
-        pass
+        target = np.asarray(target_image, dtype=float)
+        if target.ndim != 3 or target.shape[2] != 3:
+            raise ValueError("target_image must have shape (H, W, 3)")
+        # A deterministic NumPy fallback: adjust the global opacity scale in
+        # the direction indicated by the image residual and return MSE.
+        rendered = renderer.render(np.eye(4), np.eye(4), target.shape[1], target.shape[0])
+        error = target - rendered
+        renderer.opacities[:] = np.clip(renderer.opacities + 0.05 * error.mean(), 0.0, 1.0)
+        return float(np.mean(error * error))

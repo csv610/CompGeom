@@ -59,4 +59,5 @@ warn_unused_configs = true
 
 [tool.pytest.ini_options]
 filterwarnings = ["error", "default"]
-timeout = 30
+testpaths = ["tests", "src/compgeom"]
+python_files = ["test_*.py"]

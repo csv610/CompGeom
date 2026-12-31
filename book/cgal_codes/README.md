@@ -1,9 +1,21 @@
 # CGAL companion examples
 
-This directory contains small, complete C++ programs corresponding to the
-book's core algorithms. They use CGAL kernels and predicates directly so that
-the examples demonstrate the difference between a geometric algorithm and a
-robust implementation of it.
+This directory separates reusable geometry code from command-line programs.
+
+```text
+cgal_codes/
+├── include/compgeom_cgal/  public library headers
+├── src/                    core library implementations
+├── apps/                   user-facing command-line programs
+├── examples/               small standalone demonstrations
+├── benchmarks/             performance programs
+├── tests/                  verification programs
+└── tools/                  data-generation tools
+```
+
+It also exports a reusable `compgeom::compgeom_cgal` CMake target. External
+applications can include `compgeom/geometry.h` and link against this
+target instead of copying the example implementations.
 
 The examples currently cover:
 
@@ -23,6 +35,7 @@ The examples currently cover:
 - voronoi: file-driven 2D/3D Voronoi dual statistics.
 - constrained_delaunay_mesh: constrained 2D/3D mesh construction.
 - constrained_voronoi: constrained 2D/3D Voronoi dual construction.
+- polygon_decomposition: convex, y-monotone, and triangular polygon partitions.
 - generate_points: random point-file generation in square, rectangle, box,
   cube, or sphere domains.
 
@@ -68,11 +81,18 @@ description (for example, a polyhedron or implicit function).
 Generate input files with the Python `argparse` command:
 
 ~~~
-python3 generate_points.py --domain square --count 1000000 --output square.off --format off --side 100
-python3 generate_points.py --domain rectangle --count 1000000 --output rectangle.obj --format obj --width 200 --height 100
-python3 generate_points.py --domain box --count 1000000 --output box.off --format off --width 100 --height 100 --depth 50
-python3 generate_points.py --domain cube --count 1000000 --output cube.obj --format obj --side 100
-python3 generate_points.py --domain sphere --count 1000000 --output sphere.off --format off --radius 50
+python3 tools/generate_points.py --domain square --count 1000000 --output square.off --format off --side 100
+python3 tools/generate_points.py --domain rectangle --count 1000000 --output rectangle.obj --format obj --width 200 --height 100
+python3 tools/generate_points.py --domain box --count 1000000 --output box.off --format off --width 100 --height 100 --depth 50
+python3 tools/generate_points.py --domain cube --count 1000000 --output cube.obj --format obj --side 100
+python3 tools/generate_points.py --domain sphere --count 1000000 --output sphere.off --format off --radius 50
+~~~
+
+Short aliases are also supported:
+
+~~~
+python3 tools/generate_points.py -d cube -n 1000000 -o cube.obj -f obj -s 100
+./build/benchmark_convex_hull -d 2 -s 42
 ~~~
 
 Square and rectangle generate 2D points. Box, cube, and sphere generate 3D
@@ -120,6 +140,16 @@ the closed OBJ/OFF surface defines the domain, and the program reports the
 Voronoi dual segments whose midpoints lie inside that domain, together with
 boundary rays and lines.
 
+Decompose a simple polygon with:
+
+~~~
+./build/polygon_decomposition -i polygon.off
+~~~
+
+The program reports convex-piece and y-monotone-piece counts, validates those
+partition types, and counts triangles from a constrained Delaunay
+triangulation restricted to the polygon.
+
 ## Build
 
 Install CGAL, GMP, and Boost using the platform's package manager. Then:
@@ -127,9 +157,21 @@ Install CGAL, GMP, and Boost using the platform's package manager. Then:
 ~~~
 cmake -S book/cgal_codes -B book/cgal_codes/build -DCMAKE_BUILD_TYPE=Release
 cmake --build book/cgal_codes/build --parallel
+cmake --install book/cgal_codes/build --prefix /path/to/install
 ~~~
 
-Run an example from the repository root:
+External application example:
+
+~~~cmake
+find_package(compgeom_cgal CONFIG REQUIRED)
+add_executable(my_app main.cpp)
+target_link_libraries(my_app PRIVATE compgeom::compgeom_cgal)
+~~~
+
+The public API provides `convex_hull_2`, `convex_hull_3`, `delaunay_2`,
+`delaunay_3`, `constrained_delaunay_2`, and Voronoi dual statistics helpers.
+
+Run an application from the repository root:
 
 ~~~
 ./book/cgal_codes/build/convex_hull points.off

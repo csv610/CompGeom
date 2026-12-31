@@ -28,12 +28,21 @@ static std::vector<std::array<double, 4>> read_2d_constraints(const std::string&
   if (!input) throw std::runtime_error("cannot open 2D constraint file: " + path);
   std::vector<std::array<double, 4>> constraints;
   std::string line;
+  bool first_data_line = true;
   while (std::getline(input, line)) {
     const auto comment = line.find('#');
     if (comment != std::string::npos) line.resize(comment);
     std::istringstream parser(line);
     std::array<double, 4> values{};
     if (!(parser >> values[0])) continue;
+    if (first_data_line) {
+      double extra;
+      if (!(parser >> extra)) {
+        first_data_line = false;
+        continue;
+      }
+    }
+    first_data_line = false;
     if (!(parser >> values[1] >> values[2] >> values[3]))
       throw std::runtime_error("2D constraints require x1 y1 x2 y2");
     constraints.push_back(values);
@@ -83,8 +92,12 @@ static int mesh_3d(const std::string& path) {
 }
 
 int main(int argc, char** argv) {
-  if (argc != 4 || std::string(argv[1]) != "--dimension") {
-    std::cerr << "usage: constrained_delaunay_mesh --dimension 2|3 constraints.{txt,obj,off}\n";
+  if (argc == 2 && (std::string(argv[1]) == "-h" || std::string(argv[1]) == "--help")) {
+    std::cerr << "usage: constrained_delaunay_mesh [-d|--dimension] 2|3 constraints.{txt,obj,off}\n";
+    return 0;
+  }
+  if (argc != 4 || (std::string(argv[1]) != "--dimension" && std::string(argv[1]) != "-d")) {
+    std::cerr << "usage: constrained_delaunay_mesh [-d|--dimension] 2|3 constraints.{txt,obj,off}\n";
     return 2;
   }
   try {
