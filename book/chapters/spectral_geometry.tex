@@ -6,7 +6,7 @@
 \label{sec:shape_spectra}
 
 \subsection{Overview}
-The spectrum of a shape\index{shape spectrum} refers to the set of eigenvalues of its Laplace--Beltrami operator\index{Laplace--Beltrami operator}. In geometric modeling, these eigenvalues (and their corresponding eigenfunctions\index{eigenfunction}) act as a ``geometric DNA'' or ``fingerprint'' that describes the intrinsic shape of a manifold. Shape space spectra are used for shape matching\index{shape matching}, classification, and analysis because they are invariant under isometric transformations\index{isometry invariance} (bending without stretching). The field is often summarized by the question posed by Mark Kac\index{Kac, Mark}: ``Can one hear the shape of a drum?''\index{can one hear the shape of a drum} \cite{kac1966}.
+The spectrum of a shape\index{shape spectrum} is the sequence of eigenvalues of a specified Laplace--Beltrami boundary-value problem. For a compact connected surface without boundary, the nonnegative operator $-\Delta_M$ has a zero eigenvalue for constant functions. A bounded planar domain with Dirichlet boundary conditions instead has strictly positive eigenvalues. Spectra are invariant under isometries, but they do not uniquely determine shape: non-isometric isospectral examples exist. The field is often summarized by Mark Kac's question, ``Can one hear the shape of a drum?''\index{can one hear the shape of a drum} \cite{kac1966}.
 
 \subsection{Definitions}
 \begin{definition}[Laplace--Beltrami Operator]\label{def:laplace_beltrami}
@@ -14,7 +14,7 @@ The Laplace--Beltrami operator\index{Laplace--Beltrami operator} $\Delta_M$ on a
 \end{definition}
 
 \begin{definition}[Shape Spectrum]\label{def:shape_spectrum}
-The shape spectrum is the non-decreasing sequence of eigenvalues $0 = \lambda_0 \le \lambda_1 \le \lambda_2 \le \cdots$ satisfying $\Delta_M \phi_k = \lambda_k \phi_k$ on a closed compact manifold $M$ of area $A$. The eigenvalues are also called the Dirichlet spectrum\index{Dirichlet spectrum}.
+For a compact connected manifold $M$ without boundary, define the nonnegative operator $L=-\Delta_M$. Its eigenpairs satisfy $L\phi_k=\lambda_k\phi_k$ with $0=\lambda_0<\lambda_1\le\lambda_2\le\cdots$. This is the Laplace--Beltrami spectrum of the closed manifold, not a Dirichlet spectrum. Dirichlet conditions apply to a domain with boundary and give strictly positive eigenvalues.
 \end{definition}
 
 \begin{definition}[Shape-DNA]\label{def:shape_dna}
@@ -22,7 +22,7 @@ Shape-DNA\index{Shape-DNA} is a shape descriptor formed by the first $k$ eigenva
 \end{definition}
 
 \begin{definition}[Heat Kernel]\label{def:heat_kernel}
-The heat kernel\index{heat kernel} $K_t(x, y)$ on a manifold $M$ is the fundamental solution to the heat equation $\partial_t u = \Delta_M u$ with initial condition $u(0, x) = \delta(x)$. It admits the spectral expansion $K_t(x, y) = \sum_{k=0}^{\infty} e^{-\lambda_k t} \phi_k(x) \phi_k(y)$.
+The heat kernel\index{heat kernel} $K_t(x,y)$ is the fundamental solution to $\partial_t u=-Lu=\Delta_Mu$ with initial condition $u(0,x)=\delta_y(x)$. For an orthonormal eigenbasis of $L$, it has spectral expansion $K_t(x,y)=\sum_k e^{-\lambda_k t}\phi_k(x)\phi_k(y)$.
 \end{definition}
 
 \subsection{Theory}
@@ -33,7 +33,7 @@ The Laplacian spectrum encodes information about the area, perimeter, and topolo
   \item \textbf{Fundamental Tone}\index{Fiedler value}: $\lambda_1$ (the Fiedler value) relates to the ``width'' or ``length'' of the shape and is used for spectral clustering\index{spectral clustering} and graph partitioning\index{graph partitioning}.
 \end{enumerate}
 
-The spectrum is computed by discretizing the Laplacian on a mesh using \textbf{cotangent weights}\index{cotangent weights} and solving a generalized eigenvalue problem: $L \Phi = \Lambda M \Phi$, where $L$ is the stiffness matrix\index{stiffness matrix} and $M$ is the mass matrix\index{mass matrix}.
+The spectrum is computed by discretizing the nonnegative operator $-\Delta_M$ on a mesh using \textbf{cotangent weights}\index{cotangent weights} and solving $L\Phi=M\Phi\Lambda$, where $L$ is the positive-semidefinite stiffness matrix\index{stiffness matrix} and $M$ is the mass matrix\index{mass matrix}.
 
 \begin{definition}[Cotangent Laplacian]\label{def:cotangent_laplacian}
 The cotangent Laplacian\index{cotangent weights} discretizes $\Delta_M$ on a triangle mesh. For a vertex $i$ with one-ring neighbors $\{j\}$, the stiffness matrix entry is $L_{ij} = -\frac{1}{2}(\cot \alpha_{ij} + \cot \beta_{ij})$ for each edge $(i,j)$, where $\alpha_{ij}$ and $\beta_{ij}$ are the angles opposite to edge $(i,j)$ in the two adjacent triangles. The diagonal is $L_{ii} = -\sum_{j \ne i} L_{ij}$.
@@ -44,7 +44,7 @@ For a bounded domain $\Omega \subset \mathbb{R}^2$ with area $|\Omega|$, the eig
 $$\lambda_n \sim \frac{4\pi n}{|\Omega|} \quad \text{as } n \to \infty.$$
 \end{theorem}
 \begin{proof}
-The proof uses the phase-space counting argument (Weyl's original method\index{Weyl's law}). The number of eigenvalues $\le \lambda$ equals the number of lattice points $(k_1, k_2)$ satisfying $\frac{\pi^2 k_1^2}{L_1^2} + \frac{\pi^2 k_2^2}{L_2^2} \le \lambda$ for a rectangular domain. The area of this ellipse in $(k_1, k_2)$-space is $\frac{|\Omega|}{\pi^2} \cdot \pi \lambda = \frac{|\Omega| \lambda}{\pi}$, giving $N(\lambda) \sim \frac{|\Omega|}{4\pi} \lambda$. Inverting gives $\lambda_n \sim \frac{4\pi n}{|\Omega|}$. The result extends to arbitrary domains via a variational argument (comparing with inscribed/inscribed rectangles).
+For a rectangle of side lengths $L_1,L_2$, Dirichlet eigenvalues correspond to lattice points in the positive quadrant satisfying $\pi^2 k_1^2/L_1^2+\pi^2 k_2^2/L_2^2\le\lambda$. The quarter-ellipse has area $L_1L_2\lambda/(4\pi)=|\Omega|\lambda/(4\pi)$, so the leading eigenvalue count is $N(\lambda)\sim |\Omega|\lambda/(4\pi)$. Inverting gives $\lambda_n\sim4\pi n/|\Omega|$. Dirichlet--Neumann bracketing extends the leading term to bounded planar domains.
 \end{proof}
 
 \begin{remark}
@@ -124,24 +124,31 @@ The doublet structure reflects the four-fold symmetry\index{symmetry} of the squ
 \label{sec:shape_space_spectra}
 
 \subsection{Overview}
-Shape Space Spectra (or SpectralNet\index{SpectralNet}) is a deep-learning-based framework for learning spectral descriptors for shape analysis \cite{sharp2025}.
+\emph{Shape Space Spectra}\index{shape space spectra} computes eigenfunctions across a continuously parameterized family of shapes using spatial neural fields and a variational objective \cite{chang2025}.
 
-Traditional spectral descriptors (like HKS\index{Heat Kernel Signature} or WKS\index{Wave Kernel Signature}) are based on the Laplace--Beltrami spectrum of a single shape. Shape Space Spectra learns how these descriptors change as a shape is deformed. This provides a more robust way to perform tasks like shape matching and retrieval across non-rigid shapes \cite{bronstein2017}.
+Traditional spectral analysis solves an eigenproblem separately for each shape. Shape Space Spectra instead represents eigenfunctions over a parameterized shape family, so the modes can be evaluated at previously unseen parameter values. Its contribution is shape-family eigenanalysis; it is not a general pointwise descriptor designed to be invariant to arbitrary deformations \cite{chang2025,bronstein2017}.
 
 \begin{definition}[Shape Space Descriptor]\label{def:shape_space_descriptor}
-A shape space descriptor is a learned map $f_\theta: (x, \theta) \mapsto \mathbb{R}^k$ that takes a point $x$ on a surface and a deformation parameter $\theta$, and produces a $k$-dimensional spectral descriptor. The parameters $\theta$ are learned end-to-end to maximize discriminability across non-rigid shape correspondences.
+A shape-space eigenfunction is a field $\phi_k(x,\theta)$ over spatial position $x$ and shape parameter $\theta$. The method optimizes eigenfunctions over the shape family using a variational energy with orthogonality constraints; the shape parameter describes the family and is not a learned correspondence label.
 \end{definition}
 
 \subsection{Implementation Details}
-In \texttt{CompGeom}, the \texttt{ShapeSpaceSpectralNet} provides:
+The repository includes a small \texttt{ShapeSpaceSpectralNet} prototype.
+It concatenates spatial coordinates and shape parameters and predicts a
+fixed number of scalar fields; its sample-based loss is an educational
+starting point, not a reproduction of the paper's full variational method
+or its certified eigenvalue computation. In particular, the prototype
+needs consistent domain sampling, quadrature weights, and an orthogonality
+constraint evaluated per shape to approximate the paper's objective.
+Its current components are:
 \begin{enumerate}
-  \item \textbf{Point-Cloud Basis}\index{point cloud}: Operates on 3D point cloud representations of shapes.
-  \item \textbf{Latent Deformations}: Integrates shape deformation parameters ($\theta$) to learn how the spectrum responds to change.
-  \item \textbf{Eigen-Descriptor Computation}: Generates $k$ spectral descriptors for each point.
+  \item \textbf{Neural Field}: Represents eigenfunctions as functions of spatial coordinates and shape parameters; the domain indicator and integration samples define each shape.
+  \item \textbf{Shape Parameters}: Accepts shape parameters $\theta$ as additional network inputs; the code does not itself construct or validate a deformation family.
+  \item \textbf{Eigenfunction Family}: Produces values for the requested modes at positions in the parameterized shape family.
 \end{enumerate}
 
 \begin{remark}
-The key advantage of shape space spectra over fixed descriptors (like Shape-DNA\cref{def:shape_dna}) is that the learned descriptors adapt to the distribution of deformations encountered in a dataset, rather than relying on a fixed spectral truncation. This makes them more robust to noise, partial observations, and topology changes.
+The key distinction from Shape-DNA\cref{def:shape_dna} is that eigenanalysis is parameterized over a family of shapes rather than solved once for a single input. This does not by itself guarantee robustness to noise, partial observations, or topology changes; those properties depend on the shape representation and optimization setup.
 \end{remark}
 
 \subsection{Usage}
@@ -162,12 +169,12 @@ The key advantage of shape space spectra over fixed descriptors (like Shape-DNA\
 \end{algorithm}
 
 \begin{example}[Shape Space Spectra on a Bent Cylinder]\label{example:shape_space_cylinder}
-Consider a cylinder that is gradually bent from straight to U-shaped, parameterized by a bending angle $\theta \in [0, \pi]$. Traditional Shape-DNA\cref{def:shape_dna} changes as the cylinder bends (because the spectrum shifts), but the changes are global and non-local. A shape space spectral descriptor $f_\theta(x, \theta)$ learns to produce stable per-vertex features: at $\theta = 0$ (straight cylinder), the descriptor is uniform along the axis; as $\theta$ increases, the descriptor for points on the inner bend diverges from those on the outer bend, capturing the local geometric distortion in a way that is invariant to isometric deformation.
+If a cylinder is bent without stretching, the resulting surfaces are isometric (apart from boundary or modeling effects), so their intrinsic Laplace--Beltrami spectra agree. If the parameterized family changes intrinsic geometry, eigenfunctions and eigenvalues can vary with $\theta$; Shape Space Spectra represents those modes across the family rather than claiming invariance under every deformation.
 \end{example}
 
 \subsection{References}
 \begin{itemize}
-  \item Sharp, N., et al. ``SpectralNet: Learning Spectral Descriptors for Shape Analysis.'' \textit{ACM Transactions on Graphics (SIGGRAPH)}, 2025/2026 \cite{sharp2025}.
+  \item Chang, Y., Benchekroun, O., Chiaramonte, M. M., Chen, P. Y., and Grinspun, E. ``Shape Space Spectra.'' \textit{ACM Transactions on Graphics (SIGGRAPH)}, 2025 \cite{chang2025}.
   \item Bronstein, M.\,M., et al. ``Geometric Deep Learning: Grids, Groups, Graphs, Geodesics, and Gauges.'' 2017 \cite{bronstein2017}.
 \end{itemize}
 
@@ -181,50 +188,57 @@ Odeco Frame Fields\index{Odeco frame fields} is a method for designing 3D anisot
 A frame field is a volumetric structure that assigns a 3D orthogonal frame to each point in a volume. Frame fields are essential for generating high-quality quad-dominant or hex-dominant meshes\index{hex meshing}\index{quad meshing}. Standard frame field representations (like 4th-order tensors) can be difficult to control. The Odeco representation provides a more direct way to specify the orientation and stretching of the local frame \cite{panozzo2014}.
 
 \begin{definition}[Odeco Tensor]\label{def:odeco_tensor}
-An Orthonormal Decomposable (Odeco) tensor $\mathbf{Q} \in \mathbb{R}^{3 \times 3}$ is a symmetric positive-definite tensor that admits an eigendecomposition $\mathbf{Q} = \mathbf{R} \, \text{diag}(\sigma_1, \sigma_2, \sigma_3) \, \mathbf{R}^T$, where $\mathbf{R} \in SO(3)$ is a rotation matrix and $\sigma_1 \ge \sigma_2 \ge \sigma_3 > 0$ are the principal stretching factors. The eigenvectors of $\mathbf{Q}$ define the local frame.
+An orthogonally decomposable (Odeco) tensor is a higher-order symmetric tensor with an orthogonal rank-one decomposition. In frame-field applications, its orthogonal directions encode the local frame and its coefficients encode directional scaling. It is not simply a symmetric positive-definite $3\times3$ matrix: every such matrix has a matrix eigendecomposition, which does not capture the tensor representation used for frame fields.
 \end{definition}
 
 \begin{definition}[Frame Field]\label{def:frame_field}
-A frame field on a tetrahedral mesh $\mathcal{T}$ is a map $\mathcal{F}: \mathcal{T} \to SO(3) \times \mathbb{R}_{>0}^3$ assigning to each tetrahedron a rotation (orientation) and three stretching magnitudes (anisotropy\index{anisotropy}). Equivalently, it can be represented as an Odeco tensor field $\{\mathbf{Q}_e\}$ over the edges or elements of $\mathcal{T}$.
+A frame field on a tetrahedral mesh $\mathcal{T}$ assigns an orthogonal frame and, when needed, three positive stretching magnitudes to each tetrahedron. Higher-order Odeco tensors provide one representation used in anisotropic frame-field design; a frame plus stretches or a symmetric matrix proxy is not by itself that higher-order tensor representation.
 \end{definition}
 
 \subsection{Implementation Details}
-The \texttt{OdecoFrameField} implementation in \texttt{CompGeom} allows for:
+The current \texttt{OdecoFrameField} prototype in \texttt{CompGeom} is a lightweight frame-and-stretch data structure, not an implementation of the paper's higher-order Odeco optimization. It provides:
 \begin{enumerate}
-  \item \textbf{Boundary Alignment}\index{boundary alignment}: The frames can be explicitly aligned to boundary normals.
-  \item \textbf{Anisotropy Control}: The stretching magnitudes along each frame axis can be specified.
-  \item \textbf{Smoothness Optimization}\index{smoothness optimization}: The orientations and stretching can be propagated through the volume via a smoothing process.
+  \item \textbf{Boundary Alignment}\index{boundary alignment}: The first frame axis can be aligned to supplied normals for selected tetrahedra; these cells are marked fixed for the prototype smoother.
+  \item \textbf{Stretch Storage}: Each frame stores three stretching values, initialized to the isotropic state; the prototype does not yet provide the paper's anisotropy-design optimizer.
+  \item \textbf{Neighbor Averaging}\index{smoothness optimization}: An iterative local averaging routine smooths unconstrained tetrahedron frames while preserving explicitly constrained boundary cells. It is a heuristic, not the SIGGRAPH optimization method.
 \end{enumerate}
 
-\begin{theorem}[Odeco Frame Field Smoothness]\label{thm:odeco_smoothness}
-The Odeco frame field smoothness energy $E_{\text{smooth}} = \sum_{(e_1, e_2) \in \mathcal{E}} w_{e_1,e_2} \|\mathbf{Q}_{e_1} - \mathbf{R}_{e_1 \to e_2} \, \mathbf{Q}_{e_2} \, \mathbf{R}_{e_1 \to e_2}^T\|^2$ is minimized when adjacent frames are related by parallel transport\index{parallel transport} along the mesh, where $\mathbf{R}_{e_1 \to e_2}$ is the rotation that maps the reference frame of $e_1$ to that of $e_2$.
-\end{theorem}
-\begin{proof}
-The energy measures the Frobenius norm of the difference between the tensor at $e_1$ and the parallel-transported tensor from $e_2$. Since the Frobenius norm is invariant under simultaneous rotation $\|\mathbf{A}\|_F = \|\mathbf{R}\mathbf{A}\mathbf{R}^T\|_F$, the energy is well-defined regardless of the choice of reference frame for each element. The global minimizer of this quadratic energy is the solution to a sparse linear system on the mesh, which can be solved efficiently by preconditioned conjugate gradient\index{conjugate gradient}.
-\end{proof}
+\begin{remark}[A smoothness energy is not a closed-form guarantee]
+One possible discrete objective compares neighboring tensors after transporting
+them into a common frame,
+\[
+E_{\mathrm{smooth}}=\sum_{(i,j)\in\mathcal E}w_{ij}
+\|Q_i-R_{i\to j}Q_jR_{i\to j}^{\mathsf T}\|_F^2.
+\]
+This objective is nonnegative, but a zero-energy field need not exist when
+boundary constraints or transport around mesh cycles are incompatible. Since
+the frame variables are constrained and the transport depends on the mesh,
+minimizing this energy is generally a constrained nonlinear optimization
+problem; it is not, in general, a single sparse linear solve.
+\end{remark}
 
 \subsection{Usage}
 \begin{algorithm}
 \caption{Odeco Frame Field Design\index{Odeco frame fields}\label{alg:odeco_frame_field}}
 \begin{algorithmic}[1]
-\State \texttt{from compgeom.mesh.volume.odeco\_frame\_field import OdecoFrameField}
+\State \texttt{from compgeom.mesh.surface.odeco\_frame\_field import OdecoFrameField}
 \State \texttt{from compgeom.mesh.volume.tetmesh.tetmesh import TetMesh}
 \State \texttt{import numpy as np}
 \Statex
 \State \texttt{\# Load a tetrahedral mesh}
-\State \texttt{mesh = TetMesh.from\_file("volume.obj")}
+\State \texttt{mesh = load\_tet\_mesh("volume.mesh")}
 \Statex
 \State \texttt{\# Initialize and align to boundary}
-\State \texttt{off = OdecoFrameField(mesh)}
-\State \texttt{off.align\_to\_boundary(normals, indices)}
+\State \texttt{field = OdecoFrameField(mesh)}
+\State \texttt{field.align\_to\_boundary(boundary\_normals, tet\_indices)}
 \Statex
 \State \texttt{\# Propagate across the volume}
-\State \texttt{off.solve\_smoothness(iterations=10)}
+\State \texttt{field.solve\_smoothness(iterations=10)}
 \end{algorithmic}
 \end{algorithm}
 
 \begin{example}[Frame Field on a Cube]\label{example:odeco_cube}
-Consider a unit cube meshed with tetrahedra. We align the boundary faces to the coordinate axes: the front/back faces have frame $(e_1, e_2, e_3) = (x, y, z)$, the left/right faces have $(y, z, x)$, and the top/bottom have $(z, x, y)$. The Odeco smoothness solver\cref{thm:odeco_smoothness} propagates these orientations into the interior, creating a smoothly varying frame field. The resulting field has a singularity\index{frame field singularity} at the cube center (since the four boundary orientations cannot be globally consistent), which is detected as a point where the frame rotation is ill-defined. This singularity structure guides the subsequent hexahedral remeshing\index{hexahedral remeshing}.
+Consider a tetrahedral mesh of a cube. Boundary-normal constraints can fix one frame axis on selected boundary tetrahedra; the prototype's iterative neighbor averaging then smooths unconstrained frames while keeping those selected cells fixed. This example does not imply that the result is an integrable field or that it has a prescribed singularity pattern. Frame-field singularities and integrability require separate analysis before the field is used for hexahedral meshing\index{hexahedral remeshing}.
 \end{example}
 
 \begin{remark}
@@ -233,7 +247,7 @@ Frame field singularities\index{frame field singularity} are analogous to vector
 
 \subsection{References}
 \begin{itemize}
-  \item Zhu, Y., et al. ``Designing 3D Anisotropic Frame Fields with Odeco Tensors.'' \textit{ACM Transactions on Graphics (SIGGRAPH)}, 2025 \cite{zhu2025}.
+  \item Zhu, H., Li, H., Liu, H.-T. D., Wang, W., Hua, J., and Zhong, Z. ``Designing 3D Anisotropic Frame Fields with Odeco Tensors.'' \textit{ACM Transactions on Graphics (SIGGRAPH)}, 2025 \cite{zhu2025}.
   \item Panozzo, D., et al. ``Frame Fields: An Orientation-aware Surface Representation.'' \textit{ACM Transactions on Graphics (SIGGRAPH)}, 2014 \cite{panozzo2014}.
   \item Bommes, D., et al. (2013). ``Quad-Mesh Generation and Processing: A Survey.'' \textit{Computer Graphics Forum} \cite{bommes2013}.
 \end{itemize}

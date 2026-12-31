@@ -118,36 +118,34 @@ Any convex partition of a simple polygon with $r$ reflex vertices requires at le
 Each reflex vertex must be ``cut'' by at least one diagonal to reduce its interior angle below $\pi$. A single diagonal can resolve at most two reflex vertices (one at each endpoint). Thus at least $\lceil r/2 \rceil$ diagonals are needed, producing at least $\lceil r/2 \rceil + 1$ parts.
 \end{proof}
 
-\subsection{Pseudocode}
+\subsection{Algorithmic Outline}
 
-\begin{algorithm}[htbp]
-\caption{Minimum Convex Partition via Dynamic Programming}
-\label{alg:convex_partition}
-\begin{algorithmic}[1]
-\Function{MinimumConvexPartition}{polygon}
-  \State $n \gets \text{len}(polygon.vertices)$
-  \State $reflex \gets [v \mid v \in polygon \wedge \text{IsReflex}(v)]$
-  \If{$reflex$ is empty}
-    \State \Return $[polygon]$
-  \EndIf
-  \State $dp \gets \text{array}[n][n]$
-  \For{$length = 2$ \textbf{to} $n - 1$}
-    \For{$i = 0$ \textbf{to} $n - length - 1$}
-      \State $j \gets i + length$
-      \If{$\neg\, \text{IsDiagonal}(i, j, polygon)$}
-        \State $dp[i][j] \gets \infty$
-        \State \textbf{continue}
-      \EndIf
-      \State $dp[i][j] \gets \min_{k \in (i+1,\ldots,j)} \bigl(dp[i][k] + dp[k][j]\bigr)$
-      \If{$\text{ResolvesReflex}(i, j)$}
-        \State $dp[i][j] \gets dp[i][j] - 1$
-      \EndIf
-    \EndFor
-  \EndFor
-  \State \Return $\text{ExtractPartition}(dp, polygon)$
-\EndFunction
-\end{algorithmic}
-\end{algorithm}
+The optimal algorithm is more involved than a triangulation interval
+recurrence: a diagonal can resolve reflex vertices at both endpoints, and
+subproblems must record boundary visibility so that two locally feasible
+partitions combine without crossing. The following is the structural outline
+of the Keil--Snoeyink dynamic program; it is not a replacement recurrence.
+For a complete implementation, use the state definitions and case analysis
+in the cited paper rather than the tempting but incorrect rule of splitting
+an interval at every vertex $k$.
+
+\begin{enumerate}
+  \item Enumerate visible diagonals that can participate in a convex
+    partition, and represent subproblems by polygonal chains together with
+    visibility conditions on their closing diagonals.
+  \item Process subproblems in increasing chain size. Combine only
+    compatible subproblems whose shared boundary is visible and whose
+    resulting boundary turns satisfy convexity.
+  \item Store the minimum number of parts and a predecessor for each
+    feasible state; follow predecessor links from the full polygon to
+    recover the partition.
+\end{enumerate}
+
+This outline explains the dependency behind the dynamic program without
+pretending that a scalar $DP[i][j]$ contains enough information. For an
+easily audited implementation, use the triangle-merging heuristic in
+Algorithm~\ref{alg:convex_decomposition}; it is not an optimal partition
+algorithm.
 
 \subsection{Parameters}
 

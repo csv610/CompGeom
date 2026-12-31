@@ -665,25 +665,24 @@ distance} $d_P(s,t)$, the length of the geodesic.
 \end{definition}
 
 \begin{theorem}[Structure and Computation of Geodesics]\label{thm:vis_geodesic}
-  The geodesic $\pi(s,t)$ is unique and simple, and all its interior
-  vertices are reflex vertices of $P$. Given a triangulation of $P$, the
-  geodesic can be computed in $O(n)$ time.
+  A shortest path $\pi(s,t)$ inside a simple polygon is simple, and every
+  interior bend occurs at a reflex vertex of $P$. Given a triangulation and
+  the triangles containing $s$ and $t$, a funnel algorithm computes a
+  shortest path in $O(n)$ time. Uniqueness is not asserted when equal-length
+  alternatives occur.
 \end{theorem}
 
-\begin{proof}
-  Uniqueness follows because the free space is simply connected: any two
-  distinct shortest paths of equal length between the same endpoints enclose
-  a region of $P$ of positive area, and a slight shortening within that
-  region contradicts optimality. As in
-  Theorem~\ref{thm:vis_shortest_path}, every bend of the geodesic must lie
-  at a reflex vertex of $P$: at an interior bend the path could be shortcut,
-  and at a convex boundary vertex the path could be pulled into the interior
-  of $P$. The geodesic crosses exactly the triangles on the unique path
-  between the triangles of $s$ and $t$ in the dual tree of the triangulation,
-  and the linear-time algorithms of \cite{guibas1987vis} walk this chain
-  while maintaining a \textbf{funnel}: the shortest path to the current
-  boundary of the visited region, which has the shape of a funnel with the
-  source $s$ at the apex.
+\begin{proof}[Proof sketch]
+  A self-intersection contains a loop that can be removed to shorten the
+  path. At an interior bend, replacing the two incident segments by their
+  chord shortens the path. A bend at a convex polygon vertex can likewise be
+  moved into the polygon, so bends occur only at reflex vertices. The weak
+  dual of a triangulated simple polygon is a tree; the triangles between the
+  start and target triangles form a corridor of at most $n-2$ triangles. The
+  funnel algorithm processes that corridor once, updating its two boundary
+  chains in amortized constant time per crossed edge, hence $O(n)$ total
+  time~\cite{guibas1987vis}. Degenerate geometry can admit more than one
+  shortest path, so implementations should define a deterministic tie rule.
 \end{proof}
 
 The funnel algorithm processes the triangle chain one at a time. Each step

@@ -42,7 +42,7 @@ For a simple polygon with $n$ vertices, $\lfloor n/3 \rfloor$ guards are always 
 The proof proceeds by \textbf{polygon triangulation and 3-coloring}~\cite{fisk1978}.
 \begin{enumerate}
     \item \textbf{Triangulate}\index{polygon triangulation} the polygon into $n-2$ triangles using an algorithm like ear clipping or monotone decomposition.
-    \item \textbf{3-color} the vertices of the resulting triangulation graph such that no two adjacent vertices share the same color. Since the dual graph of a triangulated simple polygon is a tree, the triangulation graph is chordal and therefore 3-colorable.
+    \item \textbf{3-color} the triangulation using the ear-removal order. Color the final triangle with $0,1,2$. Restore removed ears in reverse order; the two endpoints of each removed ear edge already have different colors, so assign the missing color to the ear tip. Every triangle then has all three colors.
     \item \textbf{Count} the number of vertices for each of the three colors. Since there are $n$ vertices total, by the pigeonhole principle, the color with the minimum count has at most $\lfloor n/3 \rfloor$ vertices.
     \item \textbf{Place} a guard at every vertex of this minimum-count color. Since every triangle in the triangulation must contain all three colors, every triangle is visible from at least one guard, and hence the entire polygon is guarded.
 \end{enumerate}
@@ -53,9 +53,9 @@ The bound is tight: Chv\'{a}tal constructed ``comb'' polygons\index{comb polygon
 For \textbf{orthogonal polygons}\index{orthogonal polygon} (all edges horizontal or vertical), the bound improves to $\lfloor n/4 \rfloor$ guards, proved by O'Rourke~\cite{orourke1987}.
 \end{remark}
 
-\begin{example}[Art Gallery with 6 Vertices]
+\begin{example}[Art Gallery with 5 Vertices]
 \label{ex:ag_6}
-Consider the simple polygon with vertices $(0,0), (4,0), (4,3), (2,1), (0,3)$ (5 vertices). After triangulation we have 3 triangles. A 3-coloring of the vertices yields color classes of sizes at most $\lfloor 5/3 \rfloor = 1$. Placing a single guard at a vertex of the minority color (e.g., at $(2,1)$) guards the entire polygon.
+Consider the simple polygon with vertices $(0,0), (4,0), (4,3), (2,1), (0,3)$. It has five vertices and three triangles. A proper 3-coloring has a smallest color class of size at most $\lfloor 5/3 \rfloor=1$. A guard at the vertex in that class sees every triangle, and therefore the whole polygon.
 \end{example}
 
 \input{diagrams/art_gallery}
@@ -66,14 +66,14 @@ Consider the simple polygon with vertices $(0,0), (4,0), (4,3), (2,1), (0,3)$ (5
 \Function{PlaceGuards}{polygon}
 \label{alg:place_guards}
     \Comment{1. Triangulate the polygon}
-    \State triangles $\gets$ Triangulate(polygon)
+    \State $(triangles, ear\_order) \gets$ TriangulateAndRecordEars(polygon)
     
-    \Comment{2. Build the triangulation graph}
-    \State graph $\gets$ BuildTriangulationGraph(triangles)
-    
-    \Comment{3. 3-Color the graph (using DFS since it's a chordal graph)}
+    \Comment{2. Reverse the recorded ear-removal order}
     \State colors $\gets$ \{v: None for v in polygon.vertices\}
-    \State DFS\_Coloring(graph, start\_vertex, colors)
+    \State color the final triangle's vertices $0,1,2$
+    \For{each removed ear $(a,v,b)$ in reverse $ear\_order$}
+      \State assign to $v$ the color in $\{0,1,2\}$ missing from $a$ and $b$
+    \EndFor
     
     \Comment{4. Partition vertices by color}
     \State color\_groups $\gets$ [[], [], []]

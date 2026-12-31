@@ -68,6 +68,14 @@ between them lies in free space. Dijkstra's algorithm or A* then finds a
 shortest collision-free path in the graph. Visibility graphs are exact for
 Euclidean shortest paths among polygonal obstacles.
 
+For $m$ obstacle vertices, a complete visibility graph has $O(m^2)$ candidate
+edges. Testing each candidate segment against all obstacle edges directly
+takes $O(m^3)$ time; a rotational sweep from each vertex reduces construction
+to $O(m^2\log m)$ in the standard polygonal setting. Dijkstra's algorithm
+then finds a shortest path in $O(m^2)$ time for a dense graph (or
+$O(m^2\log m)$ with a binary heap). Boundary-touching paths require a
+consistent convention for whether contact counts as collision.
+
 \section{Roadmaps and Sampling-Based Planning}
 \label{sec:sampling_motion_planning}
 
@@ -103,6 +111,33 @@ unexplored regions and are useful for single-query planning and systems with
 complex dynamics. Both methods are probabilistically complete under standard
 sampling and local-planning assumptions, but they do not automatically return
 the shortest path.
+
+\begin{theorem}[Probabilistic completeness of PRM]
+\label{thm:motion_prm_complete}
+Suppose a collision-free path connects the query configurations and has
+positive clearance from obstacles. If samples have positive density in every
+open subset of free configuration space and the local planner can connect
+sufficiently close configurations along that path, then the probability that
+PRM fails to find a path tends to zero as the number of samples tends to
+infinity.
+\end{theorem}
+\begin{proof}
+Positive clearance permits covering the path with finitely many overlapping
+open balls contained in free space, small enough that configurations in
+consecutive balls can be connected by the local planner. Each ball has
+positive sampling probability. As the sample count grows, the probability
+that any fixed ball remains empty tends to zero. A union bound over the
+finite cover shows that, with probability tending to one, every ball
+contains a sample; connecting samples in consecutive balls yields a roadmap
+path.
+\end{proof}
+
+The theorem is qualitative. In the naive pseudocode, checking every new
+sample against all earlier vertices can take $O(N^2)$ distance comparisons.
+Spatial indexing can reduce neighbor-search work, but collision checking
+along candidate edges usually dominates in high-dimensional configuration
+spaces. The probability guarantee also depends on a valid collision checker;
+checking only edge endpoints is insufficient.
 
 \section{Planning Constraints and Validation}
 \label{sec:motion_planning_validation}

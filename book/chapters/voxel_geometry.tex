@@ -57,12 +57,16 @@ dense cells near the surface and coarsens empty regions is the resolution
 used in production systems~\cite{museth2013}.
 
 \subsection{4. Pseudo code}
-\begin{algorithmic}
+\begin{algorithm}[htbp]
+\caption{Occupancy Query in a Dense Grid}
+\label{alg:voxel_occupancy_query}
+\begin{algorithmic}[1]
 \Function{IsInside}{$p$, grid, $\mathrm{occ}$}
     \State $c \gets \mathrm{ToCell}(p, \mathrm{grid})$
     \State \Return $\mathrm{occ}[c]$
 \EndFunction
 \end{algorithmic}
+\end{algorithm}
 
 \subsection{5. Parameters Selections}
 \begin{itemize}
@@ -130,7 +134,10 @@ lookups. Level-set evolution updates $d$ with a velocity field, moving the
 surface while preserving its implicit character~\cite{osher2003}.
 
 \subsection{4. Pseudo code}
-\begin{algorithmic}
+\begin{algorithm}[htbp]
+\caption{Narrow-Band Signed Distance Construction}
+\label{alg:voxel_build_sdf}
+\begin{algorithmic}[1]
 \Function{BuildSDF}{$\Gamma$, grid, $w$}
     \State initialize voxels near $\Gamma$ with exact distances
     \State propagate distances outward with fast sweeping
@@ -138,6 +145,7 @@ surface while preserving its implicit character~\cite{osher2003}.
     \State \Return $d$
 \EndFunction
 \end{algorithmic}
+\end{algorithm}
 
 \subsection{5. Parameters Selections}
 \begin{itemize}
@@ -146,13 +154,15 @@ surface while preserving its implicit character~\cite{osher2003}.
 \end{itemize}
 
 \subsection{6. Complexity}
-Fast sweeping computes the distance to a grid of $N$ voxels in $O(N)$ passes
-of $O(N)$ work; reinitialization of the narrow band is $O(w\,n^2)$ per sweep
-for an $n^3$ grid.
+Each fast-sweeping pass visits $N$ grid cells and costs $O(N)$; the number of
+passes depends on the domain and sweep directions. For a narrow band of fixed
+width $w$ around a surface crossing $O(n^2)$ cells in an $n^3$ grid, storage
+and each local reinitialization pass are $O(w n^2)$, while initialization
+still requires a nearest-surface method.
 
 \subsection{7. Usages}
 \begin{itemize}
-    \item \textbf{Boolean operations}: $\min/\max$ of SDFs implement union/intersection.
+    \item \textbf{Boolean operations}: $\min/\max$ of signed fields give the correct union/intersection zero sets and signs, but generally need reinitialization to recover an exact distance field near blended features.
     \item \textbf{Collision and proximity}: distance queries become lookup + clamp.
     \item \textbf{Level-set surface evolution} for sculpting and fluid boundaries~\cite{osher2003}.
 \end{itemize}
@@ -196,7 +206,8 @@ children. Tiles are the key to storing large homogeneous regions cheaply~\cite{m
 \end{definition}
 
 \subsection{3. Theory}
-An SVO with $n$ occupied voxels uses $O(n \log n)$ nodes and supports
+An SVO with $m$ occupied voxels at depth $d$ uses at most $O(md)$ nodes (and
+can use much less when occupied cells share ancestors) and supports
 ray-marching and level-of-detail rendering directly on the tree. OpenVDB's
 tree generalizes the octree to arbitrary branching and depth (up to five
 levels) and adds \emph{active} states: every node or tile is either active
@@ -204,13 +215,17 @@ levels) and adds \emph{active} states: every node or tile is either active
 are represented by single tiles instead of millions of voxels~\cite{museth2013}.
 
 \subsection{4. Pseudo code}
-\begin{algorithmic}
+\begin{algorithm}[htbp]
+\caption{Insertion into a Sparse Voxel Octree}
+\label{alg:svo_insert}
+\begin{algorithmic}[1]
 \Function{Insert}{tree, $c$, value}
     \State descend to the leaf containing cell $c$, expanding empty nodes
     \State set the leaf voxel value and mark the voxel active
     \State \Return tree
 \EndFunction
 \end{algorithmic}
+\end{algorithm}
 
 \subsection{5. Parameters Selections}
 \begin{itemize}
@@ -257,11 +272,12 @@ resolutions.
 \subsection{2. Definitions}
 
 \begin{definition}[VDB Tree]\label{def:vdb_tree}
-A \emph{VDB tree} has at most five levels: a root node with a hash-mapped set
-of children, up to three internal levels, and leaf nodes. Leaves store dense
-$8 \times 8 \times 8$ blocks; internal nodes store the states of their
-children as fixed-size arrays, and may hold a constant value (a tile) instead
-of children~\cite{museth2013}.
+A common OpenVDB tree configuration has a root, internal nodes, and leaf
+nodes; the exact number of levels and branching dimensions are template
+parameters, not a universal fixed limit. The standard tree family uses
+$8\times8\times8$ leaf blocks; internal branching dimensions depend on the
+selected tree type. Internal nodes may hold a constant tile value instead
+of child nodes~\cite{museth2013}.
 \end{definition}
 
 \begin{definition}[Active State]\label{def:vdb_active}
@@ -271,17 +287,18 @@ background value. All tree operations respect and maintain these states.
 \end{definition}
 
 \subsection{3. Theory}
-Each level of the tree multiplies the coordinate space by 16 in each
-dimension, so five levels span coordinates of $2^{19}$ per axis (about
-$524{,}288$ voxels) while a leaf stores only 512 voxels. Because interior
-levels can be represented by tiles, a large flat region costs the same as a
-single voxel. Random access descends at most four pointer hops, and topology
-is dynamic: voxels can be inserted or deleted in expected $O(1)$ amortized
-time through the hash-mapped root, which makes level-set evolution efficient
-even as the interface moves~\cite{museth2013}.
+In the common configuration, leaf blocks store 512 voxel values and internal
+nodes summarize larger regions. Because an internal region can be represented
+by one tile, a large constant region need not be expanded into voxels. Lookup
+cost is bounded by the configured tree depth; insertion may allocate a path
+of nodes and can trigger root growth, so its cost depends on that depth and
+allocation behavior rather than being universally expected $O(1)$.
 
 \subsection{4. Pseudo code}
-\begin{algorithmic}
+\begin{algorithm}[htbp]
+\caption{Lookup in a Hierarchical Sparse Volume}
+\label{alg:vdb_lookup}
+\begin{algorithmic}[1]
 \Function{GetValue}{tree, $x$}
     \State $n \gets \Call{root}{tree}$
     \For{level $L = 1 \dots 5$}
@@ -294,6 +311,7 @@ even as the interface moves~\cite{museth2013}.
     \State \Return leaf voxel value at $x$
 \EndFunction
 \end{algorithmic}
+\end{algorithm}
 
 \subsection{5. Parameters Selections}
 \begin{itemize}
@@ -303,9 +321,11 @@ even as the interface moves~\cite{museth2013}.
 \end{itemize}
 
 \subsection{6. Complexity}
-Access is $O(1)$ (at most five level hops, hash lookup at the root).
-Memory is proportional to active voxels and tiles; a 3D SDF of effective
-resolution $4096^3$ typically requires only a few megabytes.
+For a fixed configured depth, lookup takes $O(d)$ node visits, with an
+additional hash lookup when resolving a root child. Memory is proportional
+to allocated nodes, active voxel blocks, and tiles; it depends strongly on
+the field's narrow-band width and topology. A resolution figure alone does
+not determine memory use.
 
 \subsection{7. Usages}
 \begin{itemize}
@@ -361,7 +381,10 @@ features thinner than one voxel are lost. Surface nets produce smoother
 results with fewer triangles at the same resolution~\cite{gibson1998}.
 
 \subsection{4. Pseudo code}
-\begin{algorithmic}
+\begin{algorithm}[htbp]
+\caption{Marching Cubes Surface Extraction}
+\label{alg:marching_cubes}
+\begin{algorithmic}[1]
 \Function{MarchingCubes}{$d$, $\rho$}
     \State $M \gets$ empty mesh
     \For{each cell with corners $c_0 \dots c_7$}
@@ -371,6 +394,7 @@ results with fewer triangles at the same resolution~\cite{gibson1998}.
     \State \Return $M$
 \EndFunction
 \end{algorithmic}
+\end{algorithm}
 
 \subsection{5. Parameters Selections}
 \begin{itemize}

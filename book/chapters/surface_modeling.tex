@@ -872,27 +872,34 @@ The discrete Laplacian $\Delta \phi = \nabla \cdot \mathbf{V}$ is assembled as a
 \paragraph{Iso-Surface Extraction.}
 The isovalue $\tau$ is chosen as the median of $\phi$ evaluated at the input point positions. Marching cubes~\cite{lorensen1987} then extracts the triangulated iso-surface $\{x : \phi(x) = \tau\}$.
 
-\begin{theorem}[BPA Topology Recovery]\label{thm:bpa_topology}
-Let $S$ be a compact surface without boundary, and let $P$ be an \emph{$\varepsilon$-sample}\index{epsilon-sample} of $S$, meaning every point $q \in S$ has some $p_i \in P$ with $\|q - p_i\| \leq \varepsilon \cdot \text{med}(S)$, where $\text{med}(S)$ is the medial axis distance. If $\rho \geq \varepsilon \cdot \text{med}(S)$ and the sampling is sufficiently dense, then the Ball Pivoting Algorithm with ball radius $\rho$ recovers a mesh homeomorphic to $S$.
-\end{theorem}
-
-\begin{proof}[Proof Sketch]
-By the $\varepsilon$-sampling condition, every point on $S$ is within distance $\varepsilon \cdot \text{med}(S)$ of a sample. The medial axis\index{medial axis} guarantees that the local feature size controls the sampling density needed for topological correctness. The ball of radius $\rho$ is large enough to bridge adjacent samples while small enough to avoid puncturing through thin features of $S$. The empty ball property ensures that each pivoting step selects a point lying on the tangent plane of the local surface patch, preserving the local Delaunay property. The front propagation covers $S$ without introducing topological artifacts because the $\varepsilon$-sample condition prevents the ball from ``jumping'' across surface features. A complete proof requires showing that the front never creates handles or tunnels, which follows from the feature-size argument of Amenta and Bern~\cite{amenta1998}.
-\end{proof}
+\begin{remark}[Limits of the BPA guarantee]\label{rem:bpa_guarantee}
+Ball pivoting does not recover the topology of every surface from an
+arbitrary finite sample. A theorem must state a local feature-size sampling
+condition, noise bounds, and a valid interval for the ball radius: the radius
+must bridge nearby samples without bridging distinct sheets. In practice,
+BPA is a reconstruction heuristic whose output depends on sampling density
+and radius selection. The crust and cocone guarantees in
+Theorem~\ref{thm:shape_crust_guarantee} use explicit assumptions and should not be
+transferred to BPA without a separate theorem.
+\end{remark}
 
 \begin{example}[Ball Pivoting on Four Points]\label{ex:bpa_four_points}
-Consider four points forming a tetrahedron: $p_0 = (0,0,0)$, $p_1 = (1,0,0)$, $p_2 = (0,1,0)$, $p_3 = (0,0,1)$, with ball radius $\rho = 1.2$.
-\begin{enumerate}
-\item \textbf{Seed triangle:} The circumradius of $\triangle(p_0, p_1, p_2)$ is $\frac{\sqrt{2}}{2} \approx 0.707 < \rho$. The ball center is at $c = (\frac{1}{2}, \frac{1}{2}, h)$ with $h = \sqrt{\rho^2 - 0.5} \approx 0.872$. The empty ball check confirms that $p_3$ lies outside (distance to $c \approx 0.866 > \rho$). The seed triangle $\triangle(p_0, p_1, p_2)$ is accepted.
-\item \textbf{Pivoting edge $(p_0, p_1)$:} The ball pivots around $(p_0, p_1)$ starting from $p_2$. The candidate $p_3$ yields a new ball center with circumradius of $\triangle(p_0, p_1, p_3) = \frac{\sqrt{2}}{2}$, same empty ball check. The triangle $\triangle(p_0, p_1, p_3)$ is added.
-\item The process continues until all boundary edges are covered. The result is four triangles forming the tetrahedron surface.
-\end{enumerate}
+Consider the vertices $p_0=(0,0,0)$, $p_1=(1,0,0)$, $p_2=(0,1,0)$, and
+$p_3=(0,0,1)$, with $\rho=0.75$. For the face $(p_0,p_1,p_2)$ the
+circumradius is $\sqrt{2}/2\approx0.707$, and the two radius-$\rho$ ball
+centers are $(1/2,1/2,\pm1/4)$. The center $(1/2,1/2,1/4)$ is at distance
+$\sqrt{17}/4\approx1.031$ from $p_3$, so that ball is empty of the fourth
+sample and the face can be a seed. The other center is also empty for this
+tetrahedron; the implementation chooses the center consistent with the
+oriented front. This illustrates why seed selection must consider both
+centers and the desired orientation.
 \end{example}
 
 \subsection{Pseudocode}
-\begin{algorithm}
-\caption{Ball Pivoting Algorithm Reconstruction}
-\label{alg:ball_pivoting}
+\refstepcounter{algorithm}\label{alg:ball_pivoting}
+\paragraph{Algorithm~\thealgorithm: Ball Pivoting.}
+The listing is breakable across pages; its helper routines are included to
+make the empty-ball and pivot tests explicit.
 \begin{algorithmic}[1]
 \Function{Reconstruct}{points, $\rho$}
     \State $\text{triangles} \gets \emptyset$
@@ -969,7 +976,6 @@ Consider four points forming a tetrahedron: $p_0 = (0,0,0)$, $p_1 = (1,0,0)$, $p
     \State \Return $m + h\,\hat{n}$
 \EndFunction
 \end{algorithmic}
-\end{algorithm}
 
 \subsection{Parameter Selection}
 \begin{itemize}
@@ -980,7 +986,7 @@ Consider four points forming a tetrahedron: $p_0 = (0,0,0)$, $p_1 = (1,0,0)$, $p
 
 \subsection{Complexity}
 \begin{itemize}
-\item \textbf{BPA Time Complexity}: In the worst case $O(n^2)$ per seed search and $O(n)$ per pivot step. With spatial hashing for the empty ball test, the average-case pivoting step is $O(k \log n)$ where $k$ is the number of candidate points, yielding an overall $O(n \cdot k \log n)$ reconstruction.
+\item \textbf{BPA Time Complexity}: In the displayed brute-force pseudocode, seed enumeration tests $O(n^3)$ triples and each empty-ball test scans $O(n)$ points, giving $O(n^4)$ worst-case seed-search time. Each of $O(t)$ front edges can examine $O(n)$ candidates and scan $O(n)$ points per empty-ball test, giving $O(n^2t)$ total worst-case work for $t$ output triangles. Spatial indexing can reduce candidate scans in practice, but does not make this worst-case bound automatic.
 \item \textbf{BPA Space Complexity}: $O(n + t)$ where $n$ is the number of points and $t$ is the number of output triangles.
 \item \textbf{Poisson Time Complexity}: $O(N^3 \log N)$ where $N = \text{res}$, dominated by the sparse solve of the Laplacian system on the $N^3$ grid.
 \item \textbf{Poisson Space Complexity}: $O(N^3)$ for the grid and sparse matrix.

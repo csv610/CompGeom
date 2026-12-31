@@ -43,6 +43,14 @@ are planar duals and both have linear complexity.
 
 \subsection{Pseudocode}
 
+Assume first that there are at least three non-collinear sites in general
+position. For an interior site, the circumcenters of incident Delaunay
+triangles form a closed cell boundary. For a site on the convex hull, those
+circumcenters form an open chain: the two missing boundary pieces are
+perpendicular-bisector rays. Clip those rays to the requested bounding box
+before assembling the polygon. One-site, two-site, and collinear inputs are
+lower-dimensional cases and require separate handling.
+
 \begin{algorithm}[htbp]
 \caption{Voronoi Diagram via Delaunay Dual}
 \label{alg:voronoi}
@@ -53,7 +61,11 @@ are planar duals and both have linear complexity.
   \For{$site$ in $sites$}
     \State $star \gets \text{FindTrianglesSharingVertex}(site, DT)$
     \State $boundary \gets \text{SortAround}(site, C[star])$
-    \State $cell \gets \text{ClipPolygon}(boundary, bounding\_box)$
+    \If{$site$ lies on the convex hull}
+      \State find its two incident hull edges
+      \State append the corresponding perpendicular-bisector rays, clipped to $bounding\_box$
+    \EndIf
+    \State $cell \gets \text{ClipClosedBoundary}(boundary, bounding\_box)$
     \State Store $cell$
   \EndFor
   \State \Return all stored cells

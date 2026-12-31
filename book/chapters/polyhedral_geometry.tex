@@ -62,10 +62,36 @@ and invisible faces, and connects the new point to the horizon edges.
 \end{algorithm}
 
 The visible-face search can be accelerated with a conflict graph storing the
-points visible from each face. With suitable randomized ordering, expected
-running time is $O(n\log n+k)$ for $n$ input points and $k$ output features;
-the worst case is output-sensitive and can be quadratic for poorly ordered
-inputs.
+points visible from each face. Under a random insertion order and exact
+orientation tests, the standard conflict-graph analysis gives expected
+$O(n\log n)$ construction time in three dimensions; the final hull has
+$O(n)$ faces. A naive scan of every current face for every insertion can take
+$O(n^2)$ time. The randomized bound is not a guarantee for arbitrary order.
+
+\begin{theorem}[Horizon invariant]
+\label{thm:polyhedral_horizon}
+For a point $p$ outside a full-dimensional convex polyhedron in general
+position (no coplanar adjacent faces relative to $p$), the boundary between
+faces visible from $p$ and faces not visible from $p$ is a closed cycle.
+Joining
+$p$ to every oriented edge of this horizon replaces exactly the visible
+patch and yields the boundary of the convex hull after insertion.
+\end{theorem}
+\begin{proof}
+The visible faces form the portion of the boundary seen from $p$. Their
+intersection with the non-visible patch is a closed boundary cycle on the
+polyhedron. Every new supporting face contains $p$ and one horizon edge.
+Removing the visible patch and adding these faces preserves a closed
+two-manifold boundary; each added face lies on a supporting plane of the
+convex hull of the old hull and $p$. The retained old faces remain supporting
+faces, so the resulting boundary is precisely that convex hull.
+\end{proof}
+
+The horizon must be oriented consistently before adding faces: for every
+horizon edge $(u,v)$, orient the new triangle $(u,v,p)$ so its normal points
+away from an interior reference point. If all input points are coplanar, the
+3D algorithm must instead return a planar hull or report the lower-dimensional
+case; it must not initialize a zero-volume tetrahedron.
 
 \section{Degeneracies and Validation}
 \label{sec:polyhedral_degeneracies}

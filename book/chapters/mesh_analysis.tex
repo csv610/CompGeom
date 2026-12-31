@@ -1229,9 +1229,8 @@ Now consider an edge $(v, w)$ where $Q_w$ has been computed similarly. The combi
 
 \subsection{4. Pseudocode}
 
-\begin{algorithm}
-\caption{Mesh Decimation via QEM}
-\label{alg:mesh_decimation_qem}
+\refstepcounter{algorithm}\label{alg:mesh_decimation_qem}
+\paragraph{Algorithm~\thealgorithm: Mesh Decimation via QEM.}
 \begin{algorithmic}[1]
 \Function{Decimate}{$mesh$, $target\_faces$}
     \If{$|mesh.\mathit{faces}| \leq target\_faces$}
@@ -1291,7 +1290,6 @@ Now consider an edge $(v, w)$ where $Q_w$ has been computed similarly. The combi
     \State \Return ReconstructMesh(vertices, faces, collapsed)
 \EndFunction
 \end{algorithmic}
-\end{algorithm}
 
 \subsection{5. Parameter Selection}
 

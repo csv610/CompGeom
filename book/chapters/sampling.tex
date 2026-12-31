@@ -365,9 +365,10 @@ under-sampled.
 
 \subsection{Pseudocode}
 
-\begin{algorithm}
-\caption{Uniform Random Points in Basic Shapes}\label{alg:uniform_points}
-\begin{algorithmic}
+\paragraph{Pseudocode: Uniform Sampling in Basic Shapes.}
+This listing is breakable across pages because it collects several sampling
+transforms and boundary samplers.
+\begin{algorithmic}[1]
 \Function{UniformInRectangle}{x1, x2, y1, y2, n}
     \State \Return $[(x_1 + u \cdot (x_2 - x_1), y_1 + v \cdot (y_2 - y_1)) \text{ for } (u, v) \text{ in }\text{Rand2D}(n)]$
 \EndFunction
@@ -430,7 +431,6 @@ under-sampled.
     \State \Return $pts$
 \EndFunction
 \end{algorithmic}
-\end{algorithm}
 
 \subsection{Parameter Selection}
 \begin{itemize}

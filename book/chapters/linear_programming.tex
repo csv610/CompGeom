@@ -29,9 +29,13 @@ For an oriented line through points $p$ and $q$, the left half-plane is
 \[
   H(p,q)=\{x\in\mathbb{R}^2:\operatorname{orient2d}(p,q,x)\geq 0\}.
 \]
-The intersection of a finite collection of half-planes is a convex polygon,
-possibly empty or unbounded. A bounding box can be added when a finite output
-polygon is required.
+The intersection of a finite collection of half-planes is convex, but may be
+empty, unbounded, or lower-dimensional. The deque algorithm below assumes the
+feasible intersection is bounded and two-dimensional, and that parallel
+boundary directions have first been coalesced by keeping the more restrictive
+half-plane. To compute a bounded region from an otherwise unbounded system,
+add a justified bounding box; this changes the problem unless the optimum is
+known to lie inside that box.
 
 One robust approach sorts the boundary lines by direction and maintains a
 deque of candidate lines. Whenever the intersection of the last two lines is
@@ -70,6 +74,11 @@ or coincident boundary lines require a consistent rule: retain the more
 restrictive half-plane when their feasible sides agree, and report an empty
 intersection when they conflict.
 
+For example, the four constraints $x\ge 0$, $y\ge 0$, $x\le 2$, and
+$y\le 1$ produce the rectangle with vertices $(0,0),(2,0),(2,1),(0,1)$.
+Adding $x+y\le 1$ clips the upper-right corner and creates the vertex $(1,0)$
+and the intersection $(0,1)$; the output remains convex.
+
 \section{Low-Dimensional Linear Programming}
 \label{sec:low_dimensional_lp}
 
@@ -80,6 +89,54 @@ boundary, reducing the problem dimension by one. This gives expected linear
 time for two-dimensional linear programming and expected linear time for
 fixed-dimensional LP under the usual boundedness and constant-dimension
 assumptions.
+
+\begin{theorem}[Expected time for planar incremental LP]
+\label{thm:planar_lp_expected}
+For a bounded feasible linear program in $\mathbb{R}^2$ with $n$ constraints,
+given an initial rectangle that contains the feasible region, randomly
+permuting the constraints and solving a one-dimensional subproblem
+whenever a new constraint violates the current optimum gives expected
+$O(n)$ arithmetic operations, assuming constant-time violation tests and
+linear-time solution of each boundary subproblem. Ties are resolved by a
+fixed symbolic perturbation, so each prefix optimum has a well-defined
+support of at most two constraints.
+\end{theorem}
+\begin{proof}
+At each prefix, an optimum is supported by at most two constraints. Under a
+uniform random order, the probability that the newly inserted constraint is
+one of the constraints supporting the prefix optimum is at most $2/i$ at
+step $i$. A violation therefore triggers a boundary solve with probability
+$O(1/i)$. If that solve costs $O(i)$, its expected cost at step $i$ is $O(1)$;
+summing over all $n$ insertions gives $O(n)$ expected total work, in addition
+to the constant work per constraint.
+\end{proof}
+
+\begin{algorithm}[htbp]
+\caption{Randomized Incremental Linear Programming in the Plane}
+\label{alg:planar_incremental_lp}
+\begin{algorithmic}[1]
+\Require Bounded feasible constraints $H$, containing rectangle $B$, and objective $c^{\mathsf T}x$
+\Ensure An optimal feasible point
+\Function{PlanarLP}{$H,c$}
+  \State uniformly permute $H$ as $h_1,\dots,h_n$
+  \State $x \gets$ optimum of $c^{\mathsf T}x$ over $B$
+  \For{$i=1$ to $n$}
+    \If{$x$ violates $h_i$}
+      \State $x \gets$ optimum on the boundary line of $h_i$
+             subject to $h_1,\dots,h_{i-1}$
+    \EndIf
+  \EndFor
+  \State \Return $x$
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+The boundary subproblem is one-dimensional: parameterize the line of $h_i$
+by a scalar $t$, convert each previous half-plane into an interval bound on
+$t$, intersect the bounds, and choose the feasible endpoint maximizing the
+restricted objective. The theorem assumes feasibility and boundedness; an
+implementation must explicitly report infeasibility or unboundedness when
+those assumptions are removed.
 
 The same boundary-reduction idea appears in smallest-enclosing-circle
 algorithms, support-point queries, and randomized convex-hull construction.

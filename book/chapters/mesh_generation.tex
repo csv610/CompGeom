@@ -113,11 +113,11 @@ is from equilateral; the numerical stability of finite-element assembly
 degrades with poor quality. The standard measures are:
 
 \begin{description}
-  \item[Minimum angle] For a triangle, the minimum interior angle. The
-    fundamental bound of this chapter is that every angle is at least
-    $30^\circ$ (Delaunay refinement with the smallest-angle rule), because
-    the discretization error in the finite-element method is inversely
-    proportional to $\sin(\text{minimal angle})$.
+  \item[Minimum angle] For a triangle, the minimum interior angle.
+    Classical 2D refinement results give positive lower bounds under their
+    stated feature-size and input-angle assumptions; there is no universal
+    $30^\circ$ guarantee for every constrained input. Angle bounds also
+    enter finite-element interpolation and conditioning estimates.
   \item[Aspect ratio] The ratio of the circumradius to the inradius; $2$
     for an equilateral triangle and $\infty$ for a degenerate one. A bound
     on the aspect ratio is equivalent to a bound on the minimum angle.
@@ -152,10 +152,11 @@ no point of the triangulation in its interior (the \emph{empty-circumcircle
 property}, Section~\ref{sec:delaunay_empty_circumcircle}); equivalently, no
 edge is \emph{illegal} and flipping illegal edges terminates at the Delaunay
 triangulation (Section~\ref{sec:delaunay_edge_flipping}). The Delaunay
-triangulation maximizes the minimum angle over all triangulations of the
-same point set, which makes it the natural starting point for quality mesh
-generation: it is already the best possible on the given points, and
-refinement only improves it further.
+triangulation is a natural starting point for quality mesh generation
+because legalizing an edge improves the local angle quality of its incident
+quadrilateral. It does not in general solve the global max-min-angle
+triangulation problem, and point insertion does not guarantee that every
+angle improves monotonically.
 
 Mesh generation uses the Delaunay machinery in two ways:
 \begin{itemize}
@@ -169,11 +170,13 @@ Mesh generation uses the Delaunay machinery in two ways:
     triangle, and legalizing edges by flips. Each insertion is a local
     operation, so the mesh is updated in expected $O(\log n)$ time.
 \end{itemize}
-The theory of Section~\ref{sec:delaunay_randomized} (expected $O(n\log n)$
-construction) and Section~\ref{sec:delaunay_refinement} (angle guarantees)
-therefore transfers directly to mesh generation, and the practical
-implementations in TetGen \cite{si2015} and Gmsh \cite{geuzaine2009} are
-direct descendants of these algorithms.
+The point-location and local-update bounds of
+Section~\ref{sec:delaunay_randomized} support mesh construction. Angle
+guarantees require the separate hypotheses of the refinement analyses in
+Section~\ref{sec:delaunay_refinement}; they do not follow from ordinary
+Delaunay construction alone. Practical implementations in TetGen
+\cite{si2015} and Gmsh \cite{geuzaine2009} combine these ideas with
+additional engineering choices.
 
 \section{Constrained Delaunay Meshing}
 \label{sec:meshgen_constrained}
@@ -221,10 +224,10 @@ improving a Delaunay triangulation by inserting a new point at the
 requirements, and legalizing the affected cells. The two classical
 algorithms are Chew's (Section~\ref{sec:meshgen_chew}) and Ruppert's
 (Section~\ref{sec:meshgen_ruppert}), analyzed in the survey of Shewchuk
-\cite{shewchuk2002}; together they show that a Delaunay refinement process
-that inserts circumcenters of cells whose radius--edge ratio exceeds a
-threshold terminates and produces a mesh whose minimum angle is bounded by
-a constant --- $30^\circ$ being the canonical bound.
+\cite{shewchuk2002}; together they establish termination and positive
+minimum-angle bounds for particular planar inputs and threshold choices.
+Those results do not give one bound for all constrained inputs, and they do
+not transfer directly to tetrahedra.
 
 \subsection{2. Definitions}
 
@@ -236,20 +239,15 @@ a constant --- $30^\circ$ being the canonical bound.
 
 \subsection{3. Theory}
 
-The power of circumcenter insertion is a locality argument. Inserting a
-point at the circumcenter of a skinny triangle subdivides that triangle into
-three smaller triangles, each with radius--edge ratio at most that of the
-parent (the circumradius halves while the shortest edge stays bounded
-below). The danger is that the insertion point lies \emph{outside} the
-domain (it is a boundary or a split of a constrained edge), in which case
-the point is inserted on the midpoint of the offending edge instead. The
-termination and quality proofs control the accumulation of short edges:
-Ruppert's algorithm \cite{ruppert1995} shows that if the threshold is
-$\rho^* < 2$ and every boundary segment is \emph{encroached} (its
-diametral circle contains another vertex), then the process terminates and
-the output mesh has no angle smaller than $\arcsin(\sqrt{3}/(2\rho^*))$
---- at least $20.7^\circ$ for $\rho^* = 2$, and $30^\circ$ for the variant
-that refines skinny and encroached cells together.
+Circumcenter insertion is useful because it targets a cell's empty-circle
+geometry, but it does not make all child triangles better: the circumcenter
+can lie outside an obtuse triangle, and constrained boundaries can force a
+segment split instead. Termination proofs control the spacing between
+inserted points and depend on input-angle and feature-size hypotheses.
+Ruppert's original analysis gives a positive minimum-angle bound for
+admissible planar straight-line graphs at sufficiently conservative
+radius--edge thresholds. The exact bound depends on the threshold and input
+assumptions; this pseudocode does not imply a universal $30^\circ$ result.
 
 \subsection{4. Pseudocode}
 
@@ -258,7 +256,8 @@ that refines skinny and encroached cells together.
 \label{alg:meshgen_refinement}
 \begin{algorithmic}[1]
 \Require A constrained Delaunay triangulation of the domain, quality threshold $\rho^*$.
-\Ensure A conforming mesh with no triangle of radius--edge ratio $> \rho^*$.
+\Ensure A conforming mesh satisfying the selected quality criterion, when
+the input meets the refinement theorem's assumptions and refinement terminates.
 \Function{DelaunayRefine}{$\mathcal{T}$, $\rho^*$}
   \State $Q \gets$ priority queue of skinny triangles and encroached boundary segments
   \While{$Q$ is not empty}
@@ -280,9 +279,10 @@ that refines skinny and encroached cells together.
 \subsection{5. Parameter Selection}
 
 \begin{itemize}
-\item \textbf{Threshold $\rho^*$}: smaller $\rho^*$ gives better angles but
-  more cells; the practical sweet spot is $\rho^* = 2$ (angle bound
-  $20.7^\circ$) to $2\sqrt{2}$.
+\item \textbf{Threshold $\rho^*$}: smaller radius--edge thresholds demand
+  better triangle quality and can increase output size. Use the convention
+  and proven threshold range of the specific implementation; papers use
+  differing radius--edge definitions.
 \item \textbf{Priority order}: processing encroached segments before
   circumcenters (Chew's ``split the worst first'') is required for the
   termination proof.
@@ -304,11 +304,14 @@ that refines skinny and encroached cells together.
 \subsection{7. Usages}
 
 \begin{itemize}
-\item \textbf{Finite-element meshing}: the default engine of production
-  triangular and tetrahedral meshers (Section~\ref{sec:meshgen_fem}).
-\item \textbf{Guaranteed-quality requirements}: applications that must bound
-  the worst element (e.g., FEM error control, computational fluid dynamics
-  meshes) use Delaunay refinement precisely because of its angle guarantee.
+\item \textbf{Finite-element meshing}: a core method for production
+  triangular meshers. Tetrahedral meshing uses related Delaunay ideas but
+  needs separate quality criteria and sliver handling
+  (Section~\ref{sec:meshgen_fem}).
+\item \textbf{Quality-controlled requirements}: applications that must
+  control the worst element (e.g., FEM error control, computational fluid
+  dynamics meshes) use a refinement variant whose hypotheses match the
+  input domain.
 \end{itemize}
 
 \subsection{8. Testing Methods and Edge Cases}
@@ -335,13 +338,16 @@ the Delaunay background in Chapter~\ref{ch:delaunay_triangulations}.
 
 \subsection{1. Overview}
 
-Ruppert's algorithm \cite{ruppert1995} is the canonical Delaunay refinement
-method with a provable angle guarantee. It maintains a constrained Delaunay
-triangulation and refines it by inserting circumcenters of skinny triangles
-and midpoints of \emph{encroached} boundary segments, in a priority order
-that guarantees termination. The output has all angles at least a fixed
-bound (about $20.7^\circ$ for the standard parameter) and respects the
-domain boundary exactly.
+Ruppert's algorithm \cite{ruppert1995} is a canonical Delaunay refinement
+method with a provable angle guarantee under stated planar input
+hypotheses. It maintains a constrained Delaunay triangulation and refines
+it by inserting circumcenters of skinny triangles and midpoints of
+\emph{encroached} boundary segments, in a priority order that guarantees
+termination under those hypotheses. The angle bound depends on the selected
+radius--edge threshold and input restrictions. The familiar approximately
+$20.7^\circ$ bound is tied to a particular threshold convention; it does
+not follow by substituting $\rho^*=2$ into the shortest-side radius--edge
+formula.
 
 \subsection{2. Definitions}
 
@@ -358,16 +364,17 @@ domain boundary exactly.
 The correctness rests on two lemmas proved in \cite{ruppert1995,
 shewchuk2002}:
 \begin{itemize}
-  \item \textbf{Termination}: every inserted point is at distance at least
-    $\ell_{\min} \cdot \rho^* / (\rho^* + 1)$ from every existing vertex
-    (a separation bound), so the refinement inserts only finitely many
-    points and the mesh size is bounded in terms of the smallest feature.
-  \item \textbf{Quality}: after termination, no triangle has radius--edge
-    ratio exceeding $\rho^*$; for $\rho^* = 2$ this implies no angle
-    smaller than $\arcsin(\sqrt{3}/4) \approx 20.7^\circ$. The
-    ``smallest angle'' refinement variant (inserting the circumcenter with
-    the rule that the new triangle angles are at least $30^\circ$) gives
-    the $30^\circ$ bound.
+  \item \textbf{Termination}: proofs use a separation bound for inserted
+    points, together with assumptions on input angles and feature sizes.
+    A single generic distance formula is not valid for every boundary
+    configuration.
+  \item \textbf{Quality}: after termination, the selected radius--edge
+    test is satisfied. With the convention $R/\ell_{\min}$, the elementary
+    relation for a triangle's smallest angle $\alpha$ is
+    $R/\ell_{\min}=1/(2\sin\alpha)$, so a bound $R/\ell_{\min}\le B$
+    implies $\alpha\ge\arcsin(1/(2B))$. Stronger algorithmic angle claims
+    require the hypotheses in the cited analysis and do not follow from
+    this identity alone.
 \end{itemize}
 
 \subsection{4. Pseudocode}
@@ -381,8 +388,9 @@ circumcenter is not encroaching a segment.
 \subsection{5. Parameter Selection}
 
 \begin{itemize}
-\item \textbf{Angle bound}: the angle guarantee improves with the choice of
-  $\rho^*$; the theory is cleanest at $\rho^* = 2$.
+\item \textbf{Angle bound}: choose the threshold using the radius--edge
+  convention documented by the implementation and the input hypotheses of
+  the applicable theorem.
 \item \textbf{Size field}: Ruppert's algorithm was originally analyzed
   without a size field; combining it with the graded size field of
   Section~\ref{sec:meshgen_adaptive} preserves the angle bound and the
@@ -430,14 +438,15 @@ angle bounds, and the engineering details \cite{shewchuk1998}.
 
 \subsection{1. Overview}
 
-Chew's algorithm \cite{chew1989} is the earliest Delaunay refinement method
-with a quality guarantee. It maintains a constrained Delaunay triangulation
-and repeatedly splits the \textbf{worst} triangle: the triangle with the
-largest circumradius--shortest-edge ratio is refined by inserting its
-circumcenter. Chew proved that this process converges to a mesh in which
-every angle is at least $30^\circ$ when a careful tie-breaking is used; the
-algorithm is the prototype of the priority-queue refinement implemented in
-Algorithm~\ref{alg:meshgen_refinement}.
+Chew's algorithm \cite{chew1989} is an early Delaunay refinement method
+with quality guarantees under its stated planar input assumptions. Its
+variants differ in how they select bad elements and split boundary
+segments; “always insert the circumcenter of the worst triangle” is only a
+high-level description, not enough to state the theorem. Some variants
+achieve a $30^\circ$ lower bound under stronger restrictions. The
+priority-queue algorithm in Algorithm~\ref{alg:meshgen_refinement} is a
+schematic implementation pattern, not a complete specification of every
+Chew variant.
 
 \subsection{2. Definitions}
 
@@ -449,13 +458,12 @@ Algorithm~\ref{alg:meshgen_refinement}.
 
 \subsection{3. Theory}
 
-The worst-first rule is what makes the analysis simple: refining the
-worst triangle at every step guarantees that no triangle ever becomes worse
-than the current worst, so the worst ratio decreases monotonically toward
-the bound. Chew's proof shows the process terminates with no angle below
-$30^\circ$ on inputs with well-separated features; Ruppert's refinement
-(Section~\ref{sec:meshgen_ruppert}) extended the guarantee to arbitrary
-inputs by adding the encroachment rule.
+The worst-first rule is part of the scheduling policy; it does not make the
+worst ratio decrease monotonically, since an insertion changes the Delaunay
+neighborhood. Chew's angle and termination results apply to specific
+boundary and feature assumptions. Ruppert's encroachment rule handles
+constrained segments under its own admissibility conditions; it does not
+give a theorem for arbitrary degenerate input.
 
 \subsection{4. Pseudocode}
 
@@ -485,15 +493,17 @@ encroaches a segment, in which case split the segment''.
 \begin{itemize}
 \item \textbf{Theoretic basis}: the ``worst-first'' scheme is the template
   for guaranteed-quality refinement in two and three dimensions.
-\item \textbf{Implementation default}: many meshers use worst-first with
-  the $30^\circ$ target as the practical default refinement policy.
+\item \textbf{Implementation default}: meshers commonly use a priority
+  queue of bad elements, with thresholds selected for the input geometry
+  and the guarantees their implementation supports.
 \end{itemize}
 
 \subsection{8. Testing Methods and Edge Cases}
 
 \begin{itemize}
-\item \textbf{Bound verification}: assert the $30^\circ$ angle bound on
-  structured and unstructured test domains.
+\item \textbf{Bound verification}: check the angle bound promised by the
+  exact algorithm variant and input assumptions on structured and
+  unstructured domains.
 \item \textbf{Infinite loop guard}: verify that the priority queue drains on
   domains with tiny features (the separation bound of
   Section~\ref{sec:meshgen_ruppert} is what guarantees termination).
@@ -540,6 +550,42 @@ size, and the Delaunay refinement methods of Sections
 \ref{sec:meshgen_refinement}--\ref{sec:meshgen_chew}.
 
 \index{advancing front}
+
+\subsection{Advancing-Front Step}
+
+The front is a collection of oriented edges whose unmeshed side faces the
+remaining domain. A practical two-dimensional step chooses a front edge,
+places a candidate vertex at a target distance along its inward normal,
+checks whether it conflicts with existing front vertices or crosses the
+domain boundary, then accepts a triangle only if it preserves front
+orientation and nonzero area. This local rule needs separate recovery and
+termination policies for narrow gaps and colliding fronts.
+
+\begin{algorithm}[htbp]
+\caption{One Advancing-Front Triangle Step}
+\label{alg:advancing_front_step}
+\begin{algorithmic}[1]
+\Require Oriented front edge $e=(a,b)$, target size $h$, current mesh $M$
+\Ensure A valid local update, or a request to recover the front
+\State $m \gets (a+b)/2$; let $n$ be the unit inward normal of $e$
+\State $c \gets m + h n$
+\If{$c$ is outside the domain or $\triangle abc$ crosses an existing cell}
+  \State $c \gets$ nearest admissible existing front vertex, if one exists
+\EndIf
+\If{no admissible $c$ exists or $\triangle abc$ is inverted or degenerate}
+  \State \Return \textsc{RecoverFront}$(e)$
+\EndIf
+\State Add $\triangle abc$ to $M$ and remove $e$ from the front
+\State Add each of $ac$ and $cb$ to the front unless already matched
+\State \Return updated front and mesh
+\end{algorithmic}
+\end{algorithm}
+
+In a full implementation, candidate placement uses local size and shape
+metrics, and front-edge selection uses a queue or heap. Collision checks
+dominate a naive implementation; spatial indexing is needed to keep
+candidate testing local. This step illustrates the mechanism, not a
+complete mesher or a quality theorem.
 
 \section{Adaptive Meshing}
 \label{sec:meshgen_adaptive}
